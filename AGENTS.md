@@ -1,10 +1,71 @@
 # AGENTS.md
 
-- Stack: React, TypeScript, Vite, Tailwind, vite-plugin-pwa, Lightweight Charts, Dexie and Vitest.
-- Priority: free, simple and easily iterable PWA prototype.
-- Write source code and documentation in English. Localize UI strings; support English and Spanish.
-- Keep trend logic independent of the UI.
-- Initial strategy: SMA 10/50/200 and five trend levels.
-- TBD: integrate small changes into `develop`; `main` is for releases only.
-- Before integration: run `npm test` and `npm run build`.
-- Do not commit credentials or personal data.
+## Project conventions
+
+- TRMonkey is a free, minimalist trend-tracking PWA. Prioritize a simple, easily iterable prototype.
+- Stack: React, TypeScript, Vite, Tailwind CSS, vite-plugin-pwa, Lightweight Charts, Dexie and Vitest.
+- Write source code, comments, commit messages and documentation in English. Localize UI strings in English and Spanish.
+- Keep market data access and trend/strategy calculations independent of React. The initial strategy uses SMA 10/50/200 and five trend levels; buy/hold/sell signals are defined separately.
+- Read `README.md` for the product scope and the relevant [GitHub issue](https://github.com/jcesarperez/trmonkey/issues) for feature requirements and acceptance criteria.
+- Do not commit credentials or personal data. Keep dependencies, infrastructure and changes small.
+
+## Repository structure
+
+```text
+.
+├── .github/workflows/
+│   ├── ci.yml          # Test and build develop and pull requests
+│   └── pages.yml       # Build and deploy main to GitHub Pages
+├── public/             # Static assets, including PWA icons
+├── src/
+│   ├── main.tsx        # React entry point and initial settings
+│   ├── App.tsx         # Application shell and localized UI
+│   ├── App.test.tsx    # Vitest smoke tests
+│   ├── styles.css      # Tailwind import and theme styles
+│   ├── theme.ts        # Theme selection, persistence and document metadata
+│   └── vite-env.d.ts   # Vite type declarations
+├── index.html          # Vite HTML entry point
+├── package.json        # Dependencies, version and npm scripts
+├── package-lock.json   # Locked dependencies
+├── tsconfig.json       # TypeScript configuration
+├── vite.config.ts      # Vite, Tailwind and PWA configuration
+├── README.md           # Product overview and quick start
+└── AGENTS.md           # Repository conventions and workflows
+```
+
+Add feature modules under `src/` as they are needed. Separate the UI, instrument data/persistence, and analytical logic by responsibility. Existing tests are colocated with the code they cover. `node_modules/`, `dist/` and `coverage/` are generated or local directories excluded from Git.
+
+## Development and verification
+
+Use Node.js 22, matching the CI environment, and npm. Run commands from the repository root.
+
+| Command | Purpose |
+| --- | --- |
+| `npm ci` | Install the exact dependencies from `package-lock.json`. |
+| `npm run dev` | Start the Vite development server. |
+| `npm test` | Run the Vitest suite once. |
+| `npm run build` | Type-check and create the production PWA in `dist/`. |
+| `npm run preview` | Serve the generated build locally after building. |
+
+Before integrating a change, run `npm test` and `npm run build`, and resolve failures caused by that change. For UI changes, check the normal entry point, responsive layouts, both themes and applicable translations. Keep analytical tests deterministic by using representative price-history fixtures.
+
+The production PWA uses a relative base path (`./`) for GitHub Pages. Keep asset paths, manifest scope and service-worker behavior compatible with that deployment.
+
+## Trunk-based development (TBD)
+
+- `develop` is the integration trunk. Integrate small, tested increments frequently.
+- Use short-lived branches when a change needs isolation. Open pull requests against `develop` and integrate them promptly after validation.
+- `main` is the release branch. Promote stable, tested versions from `develop` only when releasing.
+- CI runs `npm ci`, `npm test` and `npm run build` on pushes to `develop` and pull requests targeting `develop` or `main`.
+- Check the working tree before committing, include only task-related changes and use descriptive commit messages.
+
+## Releases
+
+When releasing a new version:
+
+1. Update `develop` and choose the next semantic version (`X.Y.Z`; patch, minor or major according to the changes). Use `npm version <patch|minor|major> --no-git-tag-version` to update `package.json` and `package-lock.json` together.
+2. Run `npm test` and `npm run build`. Commit and push the version bump to `develop`, then verify its GitHub Actions CI succeeds.
+3. Promote the tested `develop` commit to `main`. With both branches synchronized locally, use `git switch main`, `git pull --ff-only origin main` and `git merge --ff-only develop`. If the branches have diverged, resolve the discrepancy before promotion.
+4. Tag the release commit on `main` as `vX.Y.Z` using the version in `package.json`. Push `main` and the specific tag to `origin`.
+5. Verify the GitHub Pages deployment workflow succeeds and the published PWA loads. The workflow is triggered by pushes to `main`, runs the tests and build, and uploads `dist/`. It can also be run manually from `main`.
+6. Return to `develop` for subsequent development.

@@ -1,8 +1,8 @@
 # TRMonkey
 
-PWA gratuita de seguimiento de tendencias (prototipo Hello World).
+Free trend-tracking PWA (Hello World prototype).
 
-## Inicio
+## Quick start
 
 - `npm ci`
 - `npm run dev`
@@ -13,17 +13,21 @@ PWA gratuita de seguimiento de tendencias (prototipo Hello World).
 
 React · TypeScript · Vite · Tailwind CSS · vite-plugin-pwa · Lightweight Charts · IndexedDB (Dexie) · Vitest.
 
-## Estrategia prevista
+## Planned strategy
 
-Medias móviles simples de 10, 50 y 200 sesiones. Cinco niveles: fuertemente alcista, alcista, neutral, bajista y fuertemente bajista. Pendiente de implementación.
+10-, 50- and 200-session simple moving averages. Five trend levels: strongly bullish, bullish, neutral, bearish and strongly bearish. Pending implementation.
+
+## Languages
+
+English and Spanish. The initial language follows the browser and can be changed in the app.
 
 ## Git
 
-- `develop`: trunk, integración frecuente y ramas de trabajo de corta duración.
-- `main`: releases estables, promovidas desde `develop` y publicadas en GitHub Pages.
+- `develop`: trunk, frequent integration and short-lived branches.
+- `main`: stable releases promoted from `develop` and published to GitHub Pages.
 
 ## CI/CD
 
-- CI en cada push a `develop` y PR a `develop` o `main`.
-- CD desde `main`: tests, build y despliegue en GitHub Pages.
-- Releases etiquetadas como `vX.Y.Z` en `main`.
+- CI on pushes to `develop` and PRs targeting `develop` or `main`.
+- CD from `main`: tests, build and deployment to GitHub Pages.
+- Releases tagged `vX.Y.Z` on `main`.

@@ -13,7 +13,7 @@ export default defineConfig({
       manifest: {
         name: 'TRMonkey',
         short_name: 'TRMonkey',
-        lang: 'es',
+        lang: 'en',
         display: 'standalone',
         start_url: './',
         scope: './',

@@ -1,6 +1,18 @@
 # TRMonkey
 
-Free trend-tracking PWA (Hello World prototype).
+**Your trend radar** · *Tu radar de tendencias.*
+
+TRMonkey is a free, minimalist progressive web app for monitoring financial instruments and detecting market trends. It brings a user's portfolio and watchlist into a single workspace, helping them identify trends and examine the moving averages behind them.
+
+The project is in an early prototype stage. The following capabilities are planned:
+
+- Search for instruments by name or identifier.
+- Track instruments in a portfolio, a watchlist, or both, and filter and sort them by trend and other relevant indicators.
+- Inspect an instrument's price history and moving averages, with an at-a-glance trend indicator.
+- Display buy, hold, and sell signals once the signal strategy has been defined.
+- Provide English and Spanish interfaces, with light and dark themes.
+
+Implementation work is tracked in [GitHub Issues](https://github.com/jcesarperez/trmonkey/issues).
 
 ## Quick start
 
@@ -13,9 +25,11 @@ Free trend-tracking PWA (Hello World prototype).
 
 React · TypeScript · Vite · Tailwind CSS · vite-plugin-pwa · Lightweight Charts · IndexedDB (Dexie) · Vitest.
 
-## Planned strategy
+## Trend analysis and signals
 
-10-, 50- and 200-session simple moving averages. Five trend levels: strongly bullish, bullish, neutral, bearish and strongly bearish. Pending implementation.
+The initial trend model will use 10-, 50-, and 200-session simple moving averages (SMAs) and five trend levels: strongly bullish, bullish, neutral, bearish, and strongly bearish. The rules for classifying those levels still need to be specified.
+
+Buy, hold, and sell are separate strategy signals. Their decision rules and the market data source remain to be defined before implementation. Trend and signal calculations will be independent of the user interface.
 
 ## Languages
 

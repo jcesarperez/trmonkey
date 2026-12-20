@@ -21,3 +21,9 @@ Medias móviles simples de 10, 50 y 200 sesiones. Cinco niveles: fuertemente alc
 
 - `develop`: trunk, integración frecuente y ramas de trabajo de corta duración.
 - `main`: releases estables, promovidas desde `develop` y publicadas en GitHub Pages.
+
+## CI/CD
+
+- CI en cada push a `develop` y PR a `develop` o `main`.
+- CD desde `main`: tests, build y despliegue en GitHub Pages.
+- Releases etiquetadas como `vX.Y.Z` en `main`.

@@ -10,6 +10,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      includeAssets: ['monkey.svg'],
       manifest: {
         name: 'TRMonkey',
         short_name: 'TRMonkey',
@@ -17,8 +18,8 @@ export default defineConfig({
         display: 'standalone',
         start_url: './',
         scope: './',
-        theme_color: '#14251e',
-        background_color: '#14251e',
+        theme_color: '#10191E',
+        background_color: '#10191E',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },

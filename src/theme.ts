@@ -3,8 +3,8 @@ export type Theme = 'light' | 'dark'
 const themeKey = 'trmonkey-theme'
 
 export const themeColors: Record<Theme, string> = {
-  light: '#f5f8f6',
-  dark: '#14251e',
+  light: '#f3f7f5',
+  dark: '#10191E',
 }
 
 export function getInitialTheme(): Theme {

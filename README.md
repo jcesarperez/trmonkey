@@ -29,7 +29,9 @@ React · TypeScript · Vite · Tailwind CSS · vite-plugin-pwa · Lightweight Ch
 
 The initial trend model will use 10-, 50-, and 200-session simple moving averages (SMAs) and five trend levels: strongly bullish, bullish, neutral, bearish, and strongly bearish. The rules for classifying those levels still need to be specified.
 
-Buy, hold, and sell are separate strategy signals. Their decision rules and the market data source remain to be defined before implementation. Trend and signal calculations will be independent of the user interface.
+Buy, hold, and sell are separate strategy signals. Their decision rules remain to be defined before implementation. Trend and signal calculations will be independent of the user interface.
+
+Twelve Data Basic is the selected market data provider for the prototype, using individual API keys and direct browser requests. See the [market data contract and cache strategy](docs/market-data-contract.md) for the initial market coverage, price basis, authentication, cache policy and outstanding public-use licensing questions.
 
 ## Languages
 

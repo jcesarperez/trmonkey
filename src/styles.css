@@ -94,6 +94,7 @@ button { color: inherit; }
 .filter-popover label { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
 .filter-popover input { accent-color: var(--accent); }
 .sort-label { justify-content: space-between; margin-bottom: 12px; }
+.sort-label select { min-width: 0; max-width: 65%; }
 .reset-button { color: var(--accent); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; }
 .list-scroll { overflow: auto; flex: 1; min-height: 0; scrollbar-color: var(--border) transparent; border-radius: 0 0 10px 10px; }
 .instrument-grid { display: grid; align-items: center; grid-template-columns: minmax(0, 1.5fr) minmax(55px, .75fr) minmax(75px, 1fr) minmax(52px, .65fr); gap: 12px; padding: 0 20px; }
@@ -122,6 +123,7 @@ button { color: inherit; }
 .signal-label { font-size: 12px; color: var(--foreground); }
 .empty-state { text-align: center; padding: 48px 18px; color: var(--muted); }
 .empty-state h3 { font-weight: 600; margin-bottom: 8px; color: var(--foreground); }
+.empty-state button { margin-top: 12px; }
 .detail-navigation { display: flex; justify-content: flex-end; padding: 12px 16px 0; flex: none; }
 .desktop-actions { display: flex; gap: 8px; }
 .view-button { border: 1px solid var(--border); padding: 0 12px; border-radius: 6px; color: var(--muted); font-size: 12px; }

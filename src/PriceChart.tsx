@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { ColorType, createChart, LineSeries, type IChartApi, type Time } from 'lightweight-charts'
-import type { DemoInstrument } from './instruments'
+import type { DailyPrice } from './marketData'
+import { movingAverage } from './trendMetrics'
 import type { Language, Messages } from './messages'
 import type { Theme } from './theme'
 
 const averages = [
-  { title: 'SMA 10', color: '#d8a44b', offset: 0.025 },
-  { title: 'SMA 50', color: '#62a9db', offset: 0.09 },
-  { title: 'SMA 200', color: '#a18cdd', offset: 0.19 },
+  { title: 'SMA 10', color: '#d8a44b', sessions: 10 },
+  { title: 'SMA 50', color: '#62a9db', sessions: 50 },
+  { title: 'SMA 200', color: '#a18cdd', sessions: 200 },
 ]
 
 const historyLength = 730
@@ -26,7 +27,7 @@ function applyRange(chart: IChartApi | null, days: number) {
   else timeScale.setVisibleLogicalRange({ from: historyLength - days, to: historyLength - 1 })
 }
 
-export function PriceChart({ instrument, theme, message, language }: { instrument: DemoInstrument; theme: Theme; message: Messages; language: Language }) {
+export function PriceChart({ history, theme, message, language }: { history: DailyPrice[]; theme: Theme; message: Messages; language: Language }) {
   const container = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const [range, setRange] = useState<number>(365)
@@ -45,36 +46,22 @@ export function PriceChart({ instrument, theme, message, language }: { instrumen
       timeScale: { borderVisible: false, lockVisibleTimeRangeOnResize: true },
       handleScroll: true,
     })
-    // Two years of deterministic daily demonstration history.
-    const fluctuation = (index: number) => Math.sin(index * 0.19) * 0.025 + Math.sin(index * 1.8) * 0.009
-    const finalFluctuation = fluctuation(historyLength - 1)
-    const points = Array.from({ length: historyLength }, (_, index) => {
-      const progress = index / (historyLength - 1)
-      const direction = instrument.difference < 0 ? -1 : 1
-      const base = instrument.price * (1 - direction * 0.28 * (1 - progress))
-      return {
-        time: (Date.UTC(2024, 0, index + 1) / 1000) as Time,
-        base,
-        price: base * (1 + fluctuation(index) - finalFluctuation * progress),
-      }
-    })
     const price = chart.addSeries(LineSeries, { color: dark ? '#a7e7c2' : '#17634b', lineWidth: 2, priceLineVisible: false })
-    price.setData(points.map(point => ({ time: point.time, value: point.price })))
+    price.setData(history.map(point => ({ time: point.sessionDate as Time, value: point.close })))
     for (const average of averages) {
       const series = chart.addSeries(LineSeries, { color: average.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-      const direction = instrument.difference < 0 ? -1 : 1
-      series.setData(points.map((point, index) => ({ time: point.time, value: point.base * (1 - direction * average.offset + Math.sin(index * 0.06) * 0.01) })))
+      series.setData(movingAverage(history, average.sessions).map((value, index) => ({ time: history[index].sessionDate as Time, value })))
     }
     chartRef.current = chart
     return () => {
       chartRef.current = null
       chart.remove()
     }
-  }, [instrument.ticker, instrument.price, instrument.difference, theme, language])
+  }, [history, theme, language])
 
   useEffect(() => {
     applyRange(chartRef.current, range)
-  }, [range, instrument.ticker, instrument.price, instrument.difference, theme, language])
+  }, [range, history, theme, language])
 
   return <section className="chart-section" aria-label={message.chart}>
     <div className="chart-heading"><h3>{message.chart}</h3><span>{message.demo}</span></div>

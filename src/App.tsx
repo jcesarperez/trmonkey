@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { liveQuery } from 'dexie'
+import { collectionDatabase, toggleMembership, type SavedInstrument } from './collections'
 import { applyTheme, saveTheme, type Theme } from './theme'
 import { demoInstruments, defaultOptions, visibleInstruments, trends, signals, type Instrument, type Collection, type ListOptions, type Sort } from './instruments'
 import { messages, type Language, type Messages } from './messages'
 import { PriceChart } from './PriceChart'
 import { Search, errorText } from './Search'
-import { fixtureSearch, TwelveDataSearch } from './instrumentSearch'
+import { fixtureListings, fixtureSearch, TwelveDataSearch } from './instrumentSearch'
 import type { InstrumentMetadata } from './marketData'
-import type { DemoInstrument } from './instruments'
 
 export type { Language } from './messages'
 
@@ -15,8 +16,12 @@ function Membership({ instrument, message }: { instrument: Instrument; message: 
 }
 
 function TrendLabel({ instrument, message }: { instrument: Instrument; message: Messages }) {
-  if (!instrument.trend) return <span>—</span>
+  if (!instrument.trend) return <Missing message={message} />
   return <span className="trend-label"><i className={'trend-dot ' + instrument.trend} />{message[instrument.trend]}</span>
+}
+
+function Missing({ message }: { message: Messages }) {
+  return <span title={message.missingData} aria-label={message.missingData}>—</span>
 }
 
 function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onProvider, onClear }: {
@@ -111,25 +116,31 @@ function FilterMenu({ options, onChange, message }: { options: ListOptions; onCh
     <summary className="icon-button" aria-label={message.filters} title={message.filters}>···</summary>
     <div className="filter-popover">
       <fieldset><legend>{message.collections}</legend>{checks('collections', ['portfolio', 'watchlist'])}</fieldset>
-      <fieldset><legend>{message.trend}</legend>{checks('trends', trends)}</fieldset>
-      <fieldset><legend>{message.signal}</legend>{checks('signals', signals)}</fieldset>
+      <fieldset><legend>{message.trend}</legend>{checks('trends', trends)}
+        <label><input type="checkbox" checked={options.unknownTrend} onChange={event => onChange({ ...options, unknownTrend: event.target.checked })} />{message.missingData}</label></fieldset>
+      <fieldset><legend>{message.signal}</legend>{checks('signals', signals)}
+        <label><input type="checkbox" checked={options.unknownSignal} onChange={event => onChange({ ...options, unknownSignal: event.target.checked })} />{message.missingData}</label></fieldset>
       <label className="sort-label">{message.sort}
-        <select value={options.sort} onChange={event => onChange({ ...options, sort: event.target.value as Sort })}>
-          {(['default', 'ticker', 'difference', 'trend', 'signal'] as const).map(sort => <option key={sort} value={sort}>{message[sort]}</option>)}
+        <select value={options.sort} onChange={event => onChange({ ...options, sort: event.target.value as Sort, direction: event.target.value === 'name' ? 'asc' : 'desc' })}>
+          {(['default', 'name', 'difference', 'trend', 'signal'] as const).map(sort => <option key={sort} value={sort}>{message[sort]}</option>)}
         </select>
       </label>
+      <label className="sort-label">{message.direction}<select disabled={options.sort === 'default'} value={options.direction} onChange={event => onChange({ ...options, direction: event.target.value as ListOptions['direction'] })}>
+        <option value="asc">{message.asc}</option><option value="desc">{message.desc}</option>
+      </select></label>
       <button className="reset-button" onClick={() => onChange(defaultOptions)}>{message.reset}</button>
     </div>
   </details>
 }
 
-function InstrumentList({ instruments, selected, options, onOptions, onSelect, message, language, demo }: {
+function InstrumentList({ instruments, selected, options, onOptions, onSelect, message, language, demo, loading, error, onRetry, onDiscover }: {
   instruments: Instrument[]; selected: string | null; options: ListOptions; onOptions: (options: ListOptions) => void
   onSelect: (ticker: string, origin: HTMLButtonElement) => void; message: Messages; language: Language; demo: boolean
+  loading: boolean; error: boolean; onRetry: () => void; onDiscover: () => void
 }) {
-  const rows = visibleInstruments(instruments, options)
+  const rows = visibleInstruments(instruments, options, language)
   const saved = instruments.some(instrument => instrument.collections.length)
-  const number = new Intl.NumberFormat(language, { signDisplay: 'always', minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const number = new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', minimumFractionDigits: 1, maximumFractionDigits: 1 })
   return <>
     <div className="panel-heading">
       <h2>{message.myInstruments} <span className="instrument-count">{rows.length}</span>{demo && <span className="instrument-count">{message.demo}</span>}</h2>
@@ -144,25 +155,26 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
         {rows.map(instrument => <div role="row" className={'instrument-row instrument-grid' + (selected === instrument.id ? ' selected-row' : '')} key={instrument.id}>
           <div role="cell"><button className="instrument-select" aria-pressed={selected === instrument.id}
             onClick={event => onSelect(instrument.id, event.currentTarget)}>
-            <strong>{instrument.ticker}</strong><span className="instrument-name">{instrument.name}</span>
+            <strong>{instrument.ticker}</strong>{instrument.name && <span className="instrument-name">{instrument.name}</span>}
             <Membership instrument={instrument} message={message} />
           </button></div>
-          <span role="cell" className={'difference' + ((instrument.difference ?? 0) > 0 ? ' positive' : (instrument.difference ?? 0) < 0 ? ' negative' : '')}>{instrument.difference === undefined ? '—' : number.format(instrument.difference) + '%'}</span>
+          <span role="cell" className={'difference' + ((instrument.difference ?? 0) > 0 ? ' positive' : (instrument.difference ?? 0) < 0 ? ' negative' : '')}>{instrument.difference === undefined ? <Missing message={message} /> : number.format(instrument.difference / 100)}</span>
           <span role="cell"><TrendLabel instrument={instrument} message={message} /></span>
-          <span role="cell"><span className="signal-label">{instrument.signal ? message[instrument.signal] : '—'}</span></span>
+          <span role="cell"><span className="signal-label">{instrument.signal ? message[instrument.signal] : <Missing message={message} />}</span></span>
         </div>)}
       </div>
-      {rows.length === 0 && <div className="empty-state"><h3>{saved ? message.filteredEmpty : message.empty}</h3>
-        {saved ? <button className="reset-button" onClick={() => onOptions(defaultOptions)}>{message.reset}</button> : <p>{message.emptyHint}</p>}
+      {loading ? <p className="empty-state" role="status">{message.listLoading}</p> : error ? <div className="empty-state" role="alert"><p>{message.listError}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : rows.length === 0 && <div className="empty-state"><h3>{saved ? message.filteredEmpty : message.empty}</h3>
+        {saved ? <button className="reset-button" onClick={() => onOptions(defaultOptions)}>{message.reset}</button> : <><p>{message.emptyHint}</p><button className="reset-button" onClick={onDiscover}>{message.search}</button></>}
       </div>}
     </div>
   </>
 }
 
-function InstrumentDetail({ instrument, message, theme, language, expanded, onExpand, onClose, onCollection, backRef }: {
+function InstrumentDetail({ instrument, message, theme, language, expanded, onExpand, onClose, onCollection, backRef, saving, saveError }: {
   instrument: Instrument; message: Messages; theme: Theme; language: Language; expanded: boolean
   onExpand: () => void; onClose: () => void; onCollection: (collection: Collection) => void
   backRef: React.RefObject<HTMLButtonElement | null>
+  saving: boolean; saveError: boolean
 }) {
   const quote = instrument.price !== undefined && instrument.currency ? new Intl.NumberFormat(language, { style: 'currency', currency: instrument.currency }).format(instrument.price) : '—'
   return <>
@@ -179,28 +191,34 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
           <div className="quote">{quote}</div></div>
         <div className="summary-bottom">
           <div className="summary-status"><div><small>{message.trend}</small><TrendLabel instrument={instrument} message={message} /></div>
-            <div><small>{message.signal}</small><span className="signal-label">{instrument.signal ? message[instrument.signal] : '—'}</span></div></div>
+            <div><small>{message.signal}</small><span className="signal-label">{instrument.signal ? message[instrument.signal] : <Missing message={message} />}</span></div></div>
           <div className="collection-actions">
             {(['portfolio', 'watchlist'] as const).map(collection => {
               const included = instrument.collections.includes(collection)
-              return <button key={collection} aria-pressed={included} aria-label={(included ? message.remove : message.add) + ' ' + message[collection]}
+              return <button key={collection} disabled={saving} aria-pressed={included} aria-label={(included ? message.remove : message.add) + ' ' + message[collection]}
                 className={included ? 'collection-button included' : 'collection-button'} onClick={() => onCollection(collection)}>
                 <span aria-hidden="true">{included ? '✓' : '+'}</span> {message[collection]}
               </button>
             })}
           </div>
         </div>
+        {saveError && <p role="alert">{message.saveError}</p>}
       </section>
-      {instrument.price !== undefined ? <PriceChart instrument={instrument as DemoInstrument} theme={theme} message={message} language={language} /> : <p className="no-results">{message.noHistory}</p>}
+      {instrument.history ? <PriceChart history={instrument.history} theme={theme} message={message} language={language} /> : <p className="no-results">{message.noHistory}</p>}
       <p className="signal-rules">{message.rules}</p>
     </div>
   </>
 }
 
-export function App({ initialLanguage, initialTheme }: { initialLanguage: Language; initialTheme: Theme }) {
+export function App({ initialLanguage, initialTheme, demo = false }: { initialLanguage: Language; initialTheme: Theme; demo?: boolean }) {
   const [language, setLanguage] = useState(initialLanguage)
   const [theme, setTheme] = useState(initialTheme)
-  const [instruments, setInstruments] = useState<Instrument[]>(demoInstruments)
+  const [discovered, setInstruments] = useState<Instrument[]>(demo ? demoInstruments : [])
+  const [saved, setSaved] = useState<SavedInstrument[]>([])
+  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [listAttempt, setListAttempt] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(false)
   const [provider, setProvider] = useState<TwelveDataSearch | null>(null)
   const [searchVersion, setSearchVersion] = useState(0)
   const [options, setOptions] = useState(defaultOptions)
@@ -212,7 +230,25 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
   const searchRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef(false)
   const message = messages[language]
+  const instruments = demo ? discovered : [
+    ...saved.map(item => ({
+      ...(!provider ? fixtureListings.find(instrument => instrument.id === item.id) : undefined),
+      ...discovered.find(instrument => instrument.id === item.id),
+      ...item,
+    })),
+    ...discovered.filter(item => !saved.some(instrument => instrument.id === item.id)),
+  ]
   const detail = instruments.find(instrument => instrument.id === detailTicker)
+
+  useEffect(() => {
+    if (demo) return
+    setListStatus('loading')
+    const subscription = liveQuery(() => collectionDatabase.instruments.toArray()).subscribe({
+      next: items => { setSaved(items); setListStatus('ready') },
+      error: () => setListStatus('error'),
+    })
+    return () => subscription.unsubscribe()
+  }, [demo, listAttempt])
 
   useEffect(() => { document.documentElement.lang = language }, [language])
   useEffect(() => { applyTheme(theme) }, [theme])
@@ -234,6 +270,9 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
   }, [selected])
 
   function select(ticker: string, button?: HTMLButtonElement) {
+    const instrument = instruments.find(item => item.id === ticker)
+    if (!demo && instrument) setInstruments(current => current.some(item => item.id === ticker) ? current : [...current, { ...instrument, collections: [] }])
+    setSaveError(false)
     restoreFocus.current = false
     origin.current = button ?? null
     setSelected(ticker)
@@ -254,7 +293,7 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
     provider?.clear()
     setSearchVersion(value => value + 1)
     setInstruments(current => current.flatMap(item => {
-      const fixture = demoInstruments.find(example => example.id === item.id)
+      const fixture = demo ? demoInstruments.find(example => example.id === item.id) : undefined
       if (fixture && !connected) return [{ ...fixture, collections: item.collections }]
       if (fixture) return [{ id: fixture.id, ticker: fixture.ticker, mic: fixture.mic, name: fixture.name,
         exchange: fixture.exchange, currency: fixture.currency, type: fixture.type, collections: item.collections }]
@@ -275,7 +314,16 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
     setExpanded(false)
   }
 
-  function toggleCollection(collection: Collection) {
+  async function toggleCollection(collection: Collection) {
+    if (!detail || saving) return
+    if (!demo) {
+      setSaving(true)
+      setSaveError(false)
+      try { await toggleMembership(detail, collection) }
+      catch { setSaveError(true) }
+      finally { setSaving(false) }
+      return
+    }
     setInstruments(current => current.map(instrument => instrument.id !== detailTicker ? instrument : {
       ...instrument,
       collections: instrument.collections.includes(collection)
@@ -299,11 +347,12 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
     </header>
     <div className={'workspace' + (selected ? ' has-detail' : '') + (expanded ? ' expanded' : '')}>
       <section className="panel list-panel" aria-label={message.myInstruments}>
-        <InstrumentList instruments={instruments} selected={selected} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} demo={!provider} />
+        <InstrumentList instruments={instruments} selected={detailTicker} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} demo={demo && !provider}
+          loading={!demo && listStatus === 'loading'} error={!demo && listStatus === 'error'} onRetry={() => setListAttempt(value => value + 1)} onDiscover={() => searchRef.current?.querySelector('input')?.focus()} />
       </section>
       <section className="panel detail-panel" inert={!selected} aria-hidden={!selected}>
         {detail && <InstrumentDetail instrument={detail} message={message} language={language} theme={theme} expanded={expanded}
-          onExpand={() => setExpanded(value => !value)} onClose={close} onCollection={toggleCollection} backRef={backRef} />}
+          onExpand={() => setExpanded(value => !value)} onClose={close} onCollection={toggleCollection} backRef={backRef} saving={saving || (!demo && listStatus !== 'ready')} saveError={saveError} />}
       </section>
     </div>
   </main>

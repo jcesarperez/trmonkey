@@ -1,4 +1,5 @@
-import type { InstrumentMetadata } from './marketData'
+import type { DailyPrice, InstrumentMetadata } from './marketData'
+import { distanceFromSma50 } from './trendMetrics'
 
 export type Collection = 'portfolio' | 'watchlist'
 export type Trend = 'strongBullish' | 'bullish' | 'neutral' | 'bearish' | 'strongBearish'
@@ -9,10 +10,11 @@ export interface Instrument extends InstrumentMetadata {
   difference?: number
   trend?: Trend
   signal?: Signal
+  history?: DailyPrice[]
   collections: Collection[]
 }
 
-export type DemoInstrument = Instrument & Required<Pick<Instrument, 'price' | 'difference' | 'trend' | 'signal' | 'currency'>>
+export type DemoInstrument = Instrument & Required<Pick<Instrument, 'price' | 'difference' | 'trend' | 'signal' | 'currency' | 'history'>>
 
 export const trends: Trend[] = ['strongBullish', 'bullish', 'neutral', 'bearish', 'strongBearish']
 export const signals: Signal[] = ['buy', 'hold', 'sell']
@@ -44,20 +46,40 @@ const examples: [string, string, string, number, number, Trend, Signal, Collecti
   ['GLD', 'SPDR Gold Shares', 'NYSE Arca', 246.95, 4.9, 'bullish', 'hold', []],
 ]
 
-export const demoInstruments: DemoInstrument[] = examples.map(([ticker, name, exchange, price, difference, trend, signal, collections]) => ({
-  id: (exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX') + ':' + ticker,
-  mic: exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX',
-  ticker, name, exchange, price, difference, trend, signal, collections,
-  currency: 'USD',
-  type: ['SPY', 'QQQ', 'VTI', 'GLD'].includes(ticker) ? 'etf' : 'stock',
-}))
+function demoHistory(price: number, difference: number): DailyPrice[] {
+  const dates: string[] = []
+  for (let day = 0; dates.length < 730; day++) {
+    const date = new Date(Date.UTC(2022, 0, day + 1))
+    if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6) dates.push(date.toISOString().slice(0, 10))
+  }
+  return dates.map((sessionDate, index) => {
+    const progress = index / (dates.length - 1)
+    const base = price * (1 + difference / 2500) ** (index - dates.length + 1)
+    const fluctuation = (Math.sin(index * 0.19) - Math.sin((dates.length - 1) * 0.19) * progress) * 0.001
+    return { sessionDate, close: base * (1 + fluctuation) }
+  })
+}
 
-export type Sort = 'default' | 'ticker' | 'difference' | 'trend' | 'signal'
+export const demoInstruments: DemoInstrument[] = examples.map(([ticker, name, exchange, price, difference, trend, signal, collections]) => {
+  const history = demoHistory(price, difference)
+  return {
+    id: (exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX') + ':' + ticker,
+    mic: exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX',
+    ticker, name, exchange, price, difference: distanceFromSma50(history)!, trend, signal, collections, history,
+    currency: 'USD',
+    type: ['SPY', 'QQQ', 'VTI', 'GLD'].includes(ticker) ? 'etf' : 'stock',
+  }
+})
+
+export type Sort = 'default' | 'name' | 'difference' | 'trend' | 'signal'
 export interface ListOptions {
   collections: Collection[]
   trends: Trend[]
   signals: Signal[]
   sort: Sort
+  direction: 'asc' | 'desc'
+  unknownTrend: boolean
+  unknownSignal: boolean
 }
 
 export const defaultOptions: ListOptions = {
@@ -65,19 +87,28 @@ export const defaultOptions: ListOptions = {
   trends: [...trends],
   signals: [...signals],
   sort: 'default',
+  direction: 'desc',
+  unknownTrend: true,
+  unknownSignal: true,
 }
 
-export function visibleInstruments<T extends Instrument>(instruments: T[], options: ListOptions) {
+export function visibleInstruments<T extends Instrument>(instruments: T[], options: ListOptions, language = 'en') {
   const result = instruments.filter(instrument =>
     instrument.collections.some(collection => options.collections.includes(collection)) &&
-    (instrument.trend ? options.trends.includes(instrument.trend) : options.trends.length === trends.length) &&
-    (instrument.signal ? options.signals.includes(instrument.signal) : options.signals.length === signals.length),
+    (instrument.trend ? options.trends.includes(instrument.trend) : options.unknownTrend) &&
+    (instrument.signal ? options.signals.includes(instrument.signal) : options.unknownSignal),
   )
+  const direction = options.direction === 'asc' ? 1 : -1
+  function compare(a: number | undefined, b: number | undefined) {
+    if (a === undefined) return b === undefined ? 0 : 1
+    if (b === undefined) return -1
+    return direction * (a - b)
+  }
   switch (options.sort) {
-    case 'ticker': return result.sort((a, b) => a.ticker.localeCompare(b.ticker))
-    case 'difference': return result.sort((a, b) => (b.difference ?? -Infinity) - (a.difference ?? -Infinity))
-    case 'trend': return result.sort((a, b) => (a.trend ? trends.indexOf(a.trend) : trends.length) - (b.trend ? trends.indexOf(b.trend) : trends.length))
-    case 'signal': return result.sort((a, b) => (a.signal ? signals.indexOf(a.signal) : signals.length) - (b.signal ? signals.indexOf(b.signal) : signals.length))
+    case 'name': return result.sort((a, b) => direction * (a.name ?? a.ticker).localeCompare(b.name ?? b.ticker, language))
+    case 'difference': return result.sort((a, b) => compare(a.difference, b.difference))
+    case 'trend': return result.sort((a, b) => compare(a.trend ? -trends.indexOf(a.trend) : undefined, b.trend ? -trends.indexOf(b.trend) : undefined))
+    case 'signal': return result.sort((a, b) => compare(a.signal ? -signals.indexOf(a.signal) : undefined, b.signal ? -signals.indexOf(b.signal) : undefined))
     default: return result
   }
 }

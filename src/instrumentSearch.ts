@@ -4,13 +4,16 @@ import { demoInstruments } from './instruments'
 
 export type InstrumentSearch = Pick<MarketDataSource, 'search'>
 
+export const fixtureListings: InstrumentMetadata[] = demoInstruments.map(({ id, ticker, mic, name, exchange, currency, type }) =>
+  ({ id, ticker, mic, name, exchange, currency, type }))
+
 export const fixtureSearch: InstrumentSearch = {
   async search(query, signal) {
     signal?.throwIfAborted()
     const normalized = query.trim().toLowerCase()
-    return demoInstruments.filter(item =>
+    return fixtureListings.filter(item =>
       [item.ticker, item.name, item.id].some(value => value?.toLowerCase().includes(normalized)),
-    ).map(({ id, ticker, mic, name, exchange, currency, type }) => ({ id, ticker, mic, name, exchange, currency, type }))
+    )
   },
 }
 

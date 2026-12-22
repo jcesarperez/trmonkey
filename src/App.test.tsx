@@ -2,9 +2,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { App } from './App'
 import { defaultOptions, demoInstruments, visibleInstruments } from './instruments'
+import { distanceFromSma50, movingAverage } from './trendMetrics'
 
 test('renders the English list-first shell', () => {
-  const markup = renderToStaticMarkup(<App initialLanguage="en" initialTheme="light" />)
+  const markup = renderToStaticMarkup(<App initialLanguage="en" initialTheme="light" demo />)
   expect(markup).toContain('Your trend radar')
   expect(markup).toContain('My instruments')
   expect(markup).toContain('vs SMA 50')
@@ -12,6 +13,13 @@ test('renders the English list-first shell', () => {
   expect(markup).toContain('class="difference positive"')
   expect(markup).toContain('class="difference negative"')
   expect(markup).not.toContain('has-detail')
+})
+
+test('real workspace starts without illustrative instruments', () => {
+  const markup = renderToStaticMarkup(<App initialLanguage="en" initialTheme="light" />)
+  expect(markup).toContain('Loading saved instruments')
+  expect(markup).not.toContain('NVDA')
+  expect(markup).not.toContain('Illustrative data')
 })
 
 test('renders the Spanish shell and localized accessibility labels', () => {
@@ -38,4 +46,26 @@ test('filters and sorts the unified illustrative list without duplicating instru
   const filtered = visibleInstruments(demoInstruments, { ...defaultOptions, collections: ['portfolio'], sort: 'difference' })
   expect(filtered.every(instrument => instrument.collections.includes('portfolio'))).toBe(true)
   expect(filtered.map(instrument => instrument.difference)).toEqual(filtered.map(instrument => instrument.difference).sort((a, b) => b - a))
+})
+
+test('sorts distance and trend both ways, leaving missing values last', () => {
+  const missing = { id: 'XNYS:NEW', ticker: 'NEW', mic: 'XNYS', collections: ['portfolio' as const] }
+  const instruments = [...demoInstruments, missing]
+  const ascending = visibleInstruments(instruments, { ...defaultOptions, sort: 'difference', direction: 'asc' })
+  expect(ascending[0].ticker).toBe('AMD')
+  expect(ascending.at(-1)?.id).toBe(missing.id)
+  const descending = visibleInstruments(instruments, { ...defaultOptions, sort: 'trend' })
+  expect(descending[0].ticker).toBe('NVDA')
+  const reversed = visibleInstruments(instruments, { ...defaultOptions, sort: 'trend', direction: 'asc' })
+  expect(reversed[0].ticker).toBe('AMD')
+  expect(visibleInstruments(instruments, { ...defaultOptions, unknownTrend: false })).not.toContain(missing)
+})
+
+test('calculates the distance from the same 50-session series displayed by the chart', () => {
+  const history = demoInstruments[0].history
+  const sma = history.slice(-50).reduce((sum, session) => sum + session.close, 0) / 50
+  expect(movingAverage(history, 50).at(-1)).toBeCloseTo(sma)
+  expect(distanceFromSma50(history)).toBeCloseTo(100 * (history.at(-1)!.close / sma - 1))
+  expect(distanceFromSma50(history.slice(-49))).toBeUndefined()
+  expect(distanceFromSma50([...history.slice(-49), { ...history.at(-1)!, close: 0 }])).toBeUndefined()
 })

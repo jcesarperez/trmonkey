@@ -1,0 +1,89 @@
+import { useEffect, useState, type KeyboardEvent } from 'react'
+import { MarketDataError, type InstrumentMetadata } from './marketData'
+import type { Instrument } from './instruments'
+import type { InstrumentSearch } from './instrumentSearch'
+import type { Messages } from './messages'
+
+export function errorText(error: unknown, message: Messages) {
+  if (!(error instanceof MarketDataError)) return message.network
+  return error.code === 'rateLimited' ? message.rateLimited + ' ' + (error.retryAfter ?? 60) + ' s.' : message[error.code]
+}
+
+export function Search({ instruments, source, message, onSelect }: {
+  instruments: Instrument[]; source: InstrumentSearch; message: Messages; onSelect: (instrument: InstrumentMetadata) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const [attempt, setAttempt] = useState(0)
+  const [response, setResponse] = useState<{ query: string; source: InstrumentSearch; attempt: number; results?: InstrumentMetadata[]; error?: unknown }>()
+  const normalized = query.trim().toLowerCase()
+  const shown = open && normalized.length > 0
+  const current = response?.query === normalized && response.source === source && response.attempt === attempt ? response : undefined
+  const results = current?.results ?? []
+  const activeResult = results[active]
+
+  useEffect(() => {
+    if (!open || normalized.length < 2) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const results = await source.search(normalized, controller.signal)
+        if (!controller.signal.aborted) setResponse({ query: normalized, source, attempt, results })
+      } catch (error) {
+        if (!controller.signal.aborted) setResponse({ query: normalized, source, attempt, error })
+      }
+    }, 350)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [normalized, open, source, attempt])
+
+  function select(instrument: InstrumentMetadata) {
+    onSelect(instrument)
+    setQuery('')
+    setOpen(false)
+    setActive(-1)
+  }
+
+  function handleKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') { setOpen(false); setActive(-1); return }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      setOpen(true)
+      if (results.length) setActive(index => event.key === 'ArrowDown' ? Math.min(index + 1, results.length - 1) : Math.max(index - 1, 0))
+    } else if (event.key === 'Enter' && shown && (activeResult || results[0])) {
+      event.preventDefault()
+      select(activeResult || results[0])
+    }
+  }
+
+  useEffect(() => {
+    if (activeResult) document.getElementById('result-' + activeResult.id)?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeResult])
+
+  return <div className="search" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setActive(-1) }
+  }}>
+    <span className="search-icon" aria-hidden="true" />
+    <input role="combobox" aria-label={message.search} aria-expanded={shown} aria-controls={shown ? 'search-results' : undefined}
+      aria-autocomplete="list" aria-activedescendant={shown && activeResult ? 'result-' + activeResult.id : undefined}
+      placeholder={message.searchPlaceholder} value={query} onFocus={() => setOpen(true)}
+      onChange={event => { setQuery(event.target.value); setOpen(true); setActive(-1); setResponse(undefined) }} onKeyDown={handleKey} />
+    {shown && <div className="search-dropdown">
+      <div id="search-results" role="listbox" aria-label={message.search} aria-busy={normalized.length >= 2 && !current}>
+        {results.map((instrument, index) => {
+          const collections = instruments.find(item => item.id === instrument.id)?.collections ?? []
+          return <button key={instrument.id} id={'result-' + instrument.id} role="option" tabIndex={-1}
+            aria-selected={index === active} className={index === active ? 'active-result' : ''} onMouseDown={event => event.preventDefault()} onClick={() => select(instrument)}>
+            <span className="search-identity"><strong>{instrument.ticker}</strong><span>{instrument.name ?? instrument.ticker}</span></span>
+            <span className="search-meta">{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}
+              <span className="membership">{collections.map(collection => message[collection]).join(' · ')}</span></span>
+          </button>
+        })}
+      </div>
+      {(normalized.length < 2 || !current || current.error || results.length === 0) && <div className="no-results" role="status">
+        {normalized.length < 2 ? message.minQuery : !current ? message.loading : current.error ? errorText(current.error, message) : message.noResults}
+        {Boolean(current?.error) && <button onClick={() => { setAttempt(value => value + 1); setActive(-1) }}>{message.retry}</button>}
+      </div>}
+    </div>}
+  </div>
+}

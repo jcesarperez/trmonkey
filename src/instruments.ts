@@ -1,19 +1,18 @@
+import type { InstrumentMetadata } from './marketData'
+
 export type Collection = 'portfolio' | 'watchlist'
 export type Trend = 'strongBullish' | 'bullish' | 'neutral' | 'bearish' | 'strongBearish'
 export type Signal = 'buy' | 'hold' | 'sell'
 
-export interface Instrument {
-  ticker: string
-  name: string
-  exchange: string
-  currency: string
-  type: 'stock' | 'etf'
-  price: number
-  difference: number
-  trend: Trend
-  signal: Signal
+export interface Instrument extends InstrumentMetadata {
+  price?: number
+  difference?: number
+  trend?: Trend
+  signal?: Signal
   collections: Collection[]
 }
+
+export type DemoInstrument = Instrument & Required<Pick<Instrument, 'price' | 'difference' | 'trend' | 'signal' | 'currency'>>
 
 export const trends: Trend[] = ['strongBullish', 'bullish', 'neutral', 'bearish', 'strongBearish']
 export const signals: Signal[] = ['buy', 'hold', 'sell']
@@ -45,7 +44,9 @@ const examples: [string, string, string, number, number, Trend, Signal, Collecti
   ['GLD', 'SPDR Gold Shares', 'NYSE Arca', 246.95, 4.9, 'bullish', 'hold', []],
 ]
 
-export const demoInstruments: Instrument[] = examples.map(([ticker, name, exchange, price, difference, trend, signal, collections]) => ({
+export const demoInstruments: DemoInstrument[] = examples.map(([ticker, name, exchange, price, difference, trend, signal, collections]) => ({
+  id: (exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX') + ':' + ticker,
+  mic: exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX',
   ticker, name, exchange, price, difference, trend, signal, collections,
   currency: 'USD',
   type: ['SPY', 'QQQ', 'VTI', 'GLD'].includes(ticker) ? 'etf' : 'stock',
@@ -66,17 +67,17 @@ export const defaultOptions: ListOptions = {
   sort: 'default',
 }
 
-export function visibleInstruments(instruments: Instrument[], options: ListOptions) {
+export function visibleInstruments<T extends Instrument>(instruments: T[], options: ListOptions) {
   const result = instruments.filter(instrument =>
     instrument.collections.some(collection => options.collections.includes(collection)) &&
-    options.trends.includes(instrument.trend) &&
-    options.signals.includes(instrument.signal),
+    (instrument.trend ? options.trends.includes(instrument.trend) : options.trends.length === trends.length) &&
+    (instrument.signal ? options.signals.includes(instrument.signal) : options.signals.length === signals.length),
   )
   switch (options.sort) {
     case 'ticker': return result.sort((a, b) => a.ticker.localeCompare(b.ticker))
-    case 'difference': return result.sort((a, b) => b.difference - a.difference)
-    case 'trend': return result.sort((a, b) => trends.indexOf(a.trend) - trends.indexOf(b.trend))
-    case 'signal': return result.sort((a, b) => signals.indexOf(a.signal) - signals.indexOf(b.signal))
+    case 'difference': return result.sort((a, b) => (b.difference ?? -Infinity) - (a.difference ?? -Infinity))
+    case 'trend': return result.sort((a, b) => (a.trend ? trends.indexOf(a.trend) : trends.length) - (b.trend ? trends.indexOf(b.trend) : trends.length))
+    case 'signal': return result.sort((a, b) => (a.signal ? signals.indexOf(a.signal) : signals.length) - (b.signal ? signals.indexOf(b.signal) : signals.length))
     default: return result
   }
 }

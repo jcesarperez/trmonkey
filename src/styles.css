@@ -203,3 +203,9 @@ button { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .workspace .panel { transition: none; }
 }
+.provider-settings { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 12px; }
+.provider-settings form { display: grid; gap: 7px; }
+.provider-settings input { min-width: 0; width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--foreground); }
+.provider-settings p { color: var(--muted); line-height: 1.4; }
+.user-popover { width: min(280px, calc(100vw - 28px)); max-height: 80dvh; overflow: auto; }
+.search-dropdown .no-results button { margin-top: 7px; color: var(--accent); padding: 5px 0; }

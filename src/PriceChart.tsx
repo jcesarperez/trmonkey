@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ColorType, createChart, LineSeries, type IChartApi, type Time } from 'lightweight-charts'
-import type { Instrument } from './instruments'
+import type { DemoInstrument } from './instruments'
 import type { Language, Messages } from './messages'
 import type { Theme } from './theme'
 
@@ -26,7 +26,7 @@ function applyRange(chart: IChartApi | null, days: number) {
   else timeScale.setVisibleLogicalRange({ from: historyLength - days, to: historyLength - 1 })
 }
 
-export function PriceChart({ instrument, theme, message, language }: { instrument: Instrument; theme: Theme; message: Messages; language: Language }) {
+export function PriceChart({ instrument, theme, message, language }: { instrument: DemoInstrument; theme: Theme; message: Messages; language: Language }) {
   const container = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const [range, setRange] = useState<number>(365)

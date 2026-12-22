@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { applyTheme, saveTheme, type Theme } from './theme'
 import { demoInstruments, defaultOptions, visibleInstruments, trends, signals, type Instrument, type Collection, type ListOptions, type Sort } from './instruments'
 import { messages, type Language, type Messages } from './messages'
 import { PriceChart } from './PriceChart'
+import { Search, errorText } from './Search'
+import { fixtureSearch, TwelveDataSearch } from './instrumentSearch'
+import type { InstrumentMetadata } from './marketData'
+import type { DemoInstrument } from './instruments'
 
 export type { Language } from './messages'
 
@@ -11,14 +15,33 @@ function Membership({ instrument, message }: { instrument: Instrument; message: 
 }
 
 function TrendLabel({ instrument, message }: { instrument: Instrument; message: Messages }) {
+  if (!instrument.trend) return <span>—</span>
   return <span className="trend-label"><i className={'trend-dot ' + instrument.trend} />{message[instrument.trend]}</span>
 }
 
-function UserMenu({ message, theme, language, onTheme, onLanguage }: {
+function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onProvider, onClear }: {
   message: Messages; theme: Theme; language: Language
   onTheme: (theme: Theme) => void; onLanguage: (language: Language) => void
+  provider: TwelveDataSearch | null; onProvider: (provider: TwelveDataSearch | null) => void; onClear: () => void
 }) {
   const menu = useRef<HTMLDetailsElement>(null)
+  const [key, setKey] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<unknown>()
+  async function connect() {
+    if (!key.trim()) return
+    const candidate = new TwelveDataSearch(key.trim())
+    setKey('')
+    setPending(true)
+    setError(undefined)
+    try {
+      await candidate.validate()
+      onProvider(candidate)
+    } catch (error) {
+      candidate.disconnect()
+      setError(error)
+    } finally { setPending(false) }
+  }
 
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -44,58 +67,20 @@ function UserMenu({ message, theme, language, onTheme, onLanguage }: {
       <label>{message.language}<select value={language} onChange={event => onLanguage(event.target.value as Language)}>
         <option value="en" lang="en">English</option><option value="es" lang="es">Español</option>
       </select></label>
+      <div className="provider-settings">
+        <strong>{message.provider} / {provider ? message.connected : message.fixture}</strong>
+        {provider ? <><button className="reset-button" onClick={() => onProvider(null)}>{message.disconnect}</button>
+          <button className="reset-button" onClick={onClear}>{message.clearCache}</button></> :
+          <form onSubmit={event => { event.preventDefault(); void connect() }}>
+            <label htmlFor="api-key">{message.apiKey}</label>
+            <input id="api-key" type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)} disabled={pending} />
+            <button className="reset-button" disabled={pending || !key.trim()}>{pending ? message.connecting : message.connect}</button>
+          </form>}
+        {Boolean(error) && <p role="status">{errorText(error, message)}</p>}
+        <p>{message.keyHint}</p>
+      </div>
     </div>
   </details>
-}
-
-function Search({ instruments, message, onSelect }: { instruments: Instrument[]; message: Messages; onSelect: (ticker: string) => void }) {
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(-1)
-  const results = instruments.filter(instrument =>
-    (instrument.ticker + ' ' + instrument.name).toLowerCase().includes(query.trim().toLowerCase()),
-  ).slice(0, 8)
-  const shown = open && query.trim().length > 0
-
-  function select(ticker: string) {
-    onSelect(ticker)
-    setQuery('')
-    setOpen(false)
-    setActive(-1)
-  }
-
-  function handleKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Escape') {
-      setOpen(false)
-      return
-    }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      setOpen(true)
-      setActive(index => event.key === 'ArrowDown' ? Math.min(index + 1, results.length - 1) : Math.max(index - 1, 0))
-    } else if (event.key === 'Enter' && shown && results[active >= 0 ? active : 0]) {
-      event.preventDefault()
-      select(results[active >= 0 ? active : 0].ticker)
-    }
-  }
-
-  return <div className="search" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
-  }}>
-    <span className="search-icon" aria-hidden="true" />
-    <input role="combobox" aria-label={message.search} aria-expanded={shown} aria-controls="search-results"
-      aria-autocomplete="list" aria-activedescendant={shown && active >= 0 ? 'result-' + results[active]?.ticker : undefined}
-      placeholder={message.searchPlaceholder} value={query} onFocus={() => setOpen(true)}
-      onChange={event => { setQuery(event.target.value); setOpen(true); setActive(-1) }} onKeyDown={handleKey} />
-    {shown && <div className="search-dropdown" id="search-results" role="listbox" aria-label={message.search}>
-      {results.length === 0 && <p className="no-results">{message.noResults}</p>}
-      {results.map((instrument, index) => <button key={instrument.ticker} id={'result-' + instrument.ticker} role="option"
-        aria-selected={index === active} className={index === active ? 'active-result' : ''} onClick={() => select(instrument.ticker)}>
-        <span className="search-identity"><strong>{instrument.ticker}</strong><span>{instrument.name}</span></span>
-        <span className="search-meta">{instrument.exchange} · {instrument.currency} · {message[instrument.type]}<Membership instrument={instrument} message={message} /></span>
-      </button>)}
-    </div>}
-  </div>
 }
 
 function FilterMenu({ options, onChange, message }: { options: ListOptions; onChange: (options: ListOptions) => void; message: Messages }) {
@@ -138,16 +123,16 @@ function FilterMenu({ options, onChange, message }: { options: ListOptions; onCh
   </details>
 }
 
-function InstrumentList({ instruments, selected, options, onOptions, onSelect, message, language }: {
+function InstrumentList({ instruments, selected, options, onOptions, onSelect, message, language, demo }: {
   instruments: Instrument[]; selected: string | null; options: ListOptions; onOptions: (options: ListOptions) => void
-  onSelect: (ticker: string, origin: HTMLButtonElement) => void; message: Messages; language: Language
+  onSelect: (ticker: string, origin: HTMLButtonElement) => void; message: Messages; language: Language; demo: boolean
 }) {
   const rows = visibleInstruments(instruments, options)
   const saved = instruments.some(instrument => instrument.collections.length)
   const number = new Intl.NumberFormat(language, { signDisplay: 'always', minimumFractionDigits: 1, maximumFractionDigits: 1 })
   return <>
     <div className="panel-heading">
-      <h2>{message.myInstruments} <span className="instrument-count">{rows.length}</span></h2>
+      <h2>{message.myInstruments} <span className="instrument-count">{rows.length}</span>{demo && <span className="instrument-count">{message.demo}</span>}</h2>
       <FilterMenu options={options} onChange={onOptions} message={message} />
     </div>
     <div className="list-scroll">
@@ -156,15 +141,15 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
           <span role="columnheader">{message.instrument}</span><span role="columnheader">{message.difference}</span>
           <span role="columnheader">{message.trend}</span><span role="columnheader">{message.signal}</span>
         </div>
-        {rows.map(instrument => <div role="row" className={'instrument-row instrument-grid' + (selected === instrument.ticker ? ' selected-row' : '')} key={instrument.ticker}>
-          <div role="cell"><button className="instrument-select" aria-pressed={selected === instrument.ticker}
-            onClick={event => onSelect(instrument.ticker, event.currentTarget)}>
+        {rows.map(instrument => <div role="row" className={'instrument-row instrument-grid' + (selected === instrument.id ? ' selected-row' : '')} key={instrument.id}>
+          <div role="cell"><button className="instrument-select" aria-pressed={selected === instrument.id}
+            onClick={event => onSelect(instrument.id, event.currentTarget)}>
             <strong>{instrument.ticker}</strong><span className="instrument-name">{instrument.name}</span>
             <Membership instrument={instrument} message={message} />
           </button></div>
-          <span role="cell" className={'difference' + (instrument.difference > 0 ? ' positive' : instrument.difference < 0 ? ' negative' : '')}>{number.format(instrument.difference)}%</span>
+          <span role="cell" className={'difference' + ((instrument.difference ?? 0) > 0 ? ' positive' : (instrument.difference ?? 0) < 0 ? ' negative' : '')}>{instrument.difference === undefined ? '—' : number.format(instrument.difference) + '%'}</span>
           <span role="cell"><TrendLabel instrument={instrument} message={message} /></span>
-          <span role="cell"><span className="signal-label">{message[instrument.signal]}</span></span>
+          <span role="cell"><span className="signal-label">{instrument.signal ? message[instrument.signal] : '—'}</span></span>
         </div>)}
       </div>
       {rows.length === 0 && <div className="empty-state"><h3>{saved ? message.filteredEmpty : message.empty}</h3>
@@ -179,7 +164,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
   onExpand: () => void; onClose: () => void; onCollection: (collection: Collection) => void
   backRef: React.RefObject<HTMLButtonElement | null>
 }) {
-  const quote = new Intl.NumberFormat(language, { style: 'currency', currency: instrument.currency }).format(instrument.price)
+  const quote = instrument.price !== undefined && instrument.currency ? new Intl.NumberFormat(language, { style: 'currency', currency: instrument.currency }).format(instrument.price) : '—'
   return <>
     <div className="detail-navigation">
       <button ref={backRef} className="back-button" onClick={onClose}><span aria-hidden="true">←</span> {message.back}</button>
@@ -190,11 +175,11 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
     </div>
     <div className="detail-content">
       <section className="instrument-summary">
-        <div className="summary-identity"><div><h2>{instrument.ticker}</h2><p>{instrument.name}</p><small>{instrument.exchange} · {instrument.currency} · {message[instrument.type]}</small></div>
+        <div className="summary-identity"><div><h2>{instrument.ticker}</h2><p>{instrument.name}</p><small>{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}</small></div>
           <div className="quote">{quote}</div></div>
         <div className="summary-bottom">
           <div className="summary-status"><div><small>{message.trend}</small><TrendLabel instrument={instrument} message={message} /></div>
-            <div><small>{message.signal}</small><span className="signal-label">{message[instrument.signal]}</span></div></div>
+            <div><small>{message.signal}</small><span className="signal-label">{instrument.signal ? message[instrument.signal] : '—'}</span></div></div>
           <div className="collection-actions">
             {(['portfolio', 'watchlist'] as const).map(collection => {
               const included = instrument.collections.includes(collection)
@@ -206,7 +191,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
           </div>
         </div>
       </section>
-      <PriceChart instrument={instrument} theme={theme} message={message} language={language} />
+      {instrument.price !== undefined ? <PriceChart instrument={instrument as DemoInstrument} theme={theme} message={message} language={language} /> : <p className="no-results">{message.noHistory}</p>}
       <p className="signal-rules">{message.rules}</p>
     </div>
   </>
@@ -215,7 +200,9 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
 export function App({ initialLanguage, initialTheme }: { initialLanguage: Language; initialTheme: Theme }) {
   const [language, setLanguage] = useState(initialLanguage)
   const [theme, setTheme] = useState(initialTheme)
-  const [instruments, setInstruments] = useState(demoInstruments)
+  const [instruments, setInstruments] = useState<Instrument[]>(demoInstruments)
+  const [provider, setProvider] = useState<TwelveDataSearch | null>(null)
+  const [searchVersion, setSearchVersion] = useState(0)
   const [options, setOptions] = useState(defaultOptions)
   const [selected, setSelected] = useState<string | null>(null)
   const [detailTicker, setDetailTicker] = useState<string | null>(null)
@@ -225,7 +212,7 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
   const searchRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef(false)
   const message = messages[language]
-  const detail = instruments.find(instrument => instrument.ticker === detailTicker)
+  const detail = instruments.find(instrument => instrument.id === detailTicker)
 
   useEffect(() => { document.documentElement.lang = language }, [language])
   useEffect(() => { applyTheme(theme) }, [theme])
@@ -253,6 +240,35 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
     setDetailTicker(ticker)
   }
 
+  function selectResult(metadata: InstrumentMetadata) {
+    setInstruments(current => {
+      const existing = current.find(item => item.id === metadata.id)
+      if (!provider && existing) return current
+      const next = { ...metadata, collections: existing?.collections ?? [] }
+      return existing ? current.map(item => item.id === metadata.id ? next : item) : [...current, next]
+    })
+    select(metadata.id)
+  }
+
+  function clearProviderData(connected = Boolean(provider)) {
+    provider?.clear()
+    setSearchVersion(value => value + 1)
+    setInstruments(current => current.flatMap(item => {
+      const fixture = demoInstruments.find(example => example.id === item.id)
+      if (fixture && !connected) return [{ ...fixture, collections: item.collections }]
+      if (fixture) return [{ id: fixture.id, ticker: fixture.ticker, mic: fixture.mic, name: fixture.name,
+        exchange: fixture.exchange, currency: fixture.currency, type: fixture.type, collections: item.collections }]
+      return item.collections.length ? [{ id: item.id, ticker: item.ticker, mic: item.mic, collections: item.collections }] : []
+    }))
+    close()
+  }
+
+  function changeProvider(next: TwelveDataSearch | null) {
+    clearProviderData(Boolean(next))
+    provider?.disconnect()
+    setProvider(next)
+  }
+
   function close() {
     restoreFocus.current = true
     setSelected(null)
@@ -260,7 +276,7 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
   }
 
   function toggleCollection(collection: Collection) {
-    setInstruments(current => current.map(instrument => instrument.ticker !== detailTicker ? instrument : {
+    setInstruments(current => current.map(instrument => instrument.id !== detailTicker ? instrument : {
       ...instrument,
       collections: instrument.collections.includes(collection)
         ? instrument.collections.filter(item => item !== collection) : [...instrument.collections, collection],
@@ -273,17 +289,17 @@ export function App({ initialLanguage, initialTheme }: { initialLanguage: Langua
         <img src="./monkey.svg" alt="" className="brand-mark" />
         <div><h1>trmonkey</h1><p>{message.tagline}</p></div>
       </div>
-      <div className="header-search" ref={searchRef}><Search instruments={instruments} message={message} onSelect={select} /></div>
+      <div className="header-search" ref={searchRef}><Search key={searchVersion} instruments={instruments} source={provider ?? fixtureSearch} message={message} onSelect={selectResult} /></div>
       <div className="settings">
         <UserMenu message={message} theme={theme} language={language} onTheme={next => {
           setTheme(next)
           saveTheme(next)
-        }} onLanguage={setLanguage} />
+        }} onLanguage={setLanguage} provider={provider} onProvider={changeProvider} onClear={() => clearProviderData()} />
       </div>
     </header>
     <div className={'workspace' + (selected ? ' has-detail' : '') + (expanded ? ' expanded' : '')}>
       <section className="panel list-panel" aria-label={message.myInstruments}>
-        <InstrumentList instruments={instruments} selected={selected} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} />
+        <InstrumentList instruments={instruments} selected={selected} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} demo={!provider} />
       </section>
       <section className="panel detail-panel" inert={!selected} aria-hidden={!selected}>
         {detail && <InstrumentDetail instrument={detail} message={message} language={language} theme={theme} expanded={expanded}

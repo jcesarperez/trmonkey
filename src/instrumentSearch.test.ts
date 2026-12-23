@@ -18,4 +18,15 @@ test('fixture searches names and identifiers without exposing illustrative analy
   expect(result[0]).toMatchObject({ id: 'XNGS:AAPL', ticker: 'AAPL' })
   expect(result[0]).not.toHaveProperty('price')
   expect(await fixtureSearch.search('arcx:spy')).toHaveLength(1)
+  expect(await fixtureSearch.search('ie00b53szb19')).toMatchObject([{ id: 'XAMS:CNDX:etf:EUR' }])
+})
+
+
+test('distinguishes UCITS listings, share classes and NAV instruments without changing US IDs', () => {
+  const etf = { symbol: 'CNDX', instrument_name: 'iShares Nasdaq 100 UCITS ETF', instrument_type: 'ETF', mic_code: 'XLON', currency: 'USD', isin: 'IE00B53SZB19', access: { plan: 'Grow' } }
+  const fund = { symbol: '0P0001CLDK', instrument_type: 'Mutual Fund', mic_code: 'XFRA', currency: 'EUR' }
+  const listings = normalizeListings([etf, etf, { ...etf, mic_code: 'XAMS', currency: 'EUR' }, { ...etf, symbol: 'CNX1', currency: 'GBp' }, fund, { ...fund, currency: undefined }, { ...fund, instrument_type: 'Bond' }])
+  expect(listings.map(item => item.id)).toEqual(['XLON:CNDX:etf:USD', 'XAMS:CNDX:etf:EUR', 'XLON:CNX1:etf:GBX', 'XFRA:0P0001CLDK:mutualFund:EUR'])
+  expect(listings[0]).toMatchObject({ isin: 'IE00B53SZB19', requiredPlan: 'Grow' })
+  expect(listings[3].type).toBe('mutualFund')
 })

@@ -8,6 +8,7 @@ import { PriceChart } from './PriceChart'
 import { Search, errorText } from './Search'
 import { fixtureListings, fixtureSearch, TwelveDataSearch } from './instrumentSearch'
 import type { DailyHistory, InstrumentMetadata } from './marketData'
+import { listingIdentity } from './marketData'
 import { eligibleHistoryDate } from './history'
 import { calculateTrend } from './trendMetrics'
 import { calculateSignal } from './strategy'
@@ -165,6 +166,7 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
           <div role="cell"><button className="instrument-select" aria-pressed={selected === instrument.id}
             onClick={event => onSelect(instrument.id, event.currentTarget)}>
             <strong>{instrument.ticker}</strong>{instrument.name && <span className="instrument-name">{instrument.name}</span>}
+            <span className="instrument-meta">{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}</span>
             <Membership instrument={instrument} message={message} />
           </button></div>
           <span role="cell" className={'difference' + ((instrument.difference ?? 0) > 0 ? ' positive' : (instrument.difference ?? 0) < 0 ? ' negative' : '')}>{instrument.difference === undefined ? <Missing message={message} /> : number.format(instrument.difference / 100)}</span>
@@ -189,7 +191,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
   saving: boolean; saveError: boolean
   loading: boolean; error?: unknown; onRetry: () => void; illustrative: boolean; stale: boolean
 }) {
-  const quote = instrument.price !== undefined && instrument.currency ? new Intl.NumberFormat(language, { style: 'currency', currency: instrument.currency }).format(instrument.price) : '—'
+  const quote = instrument.price !== undefined && instrument.currency ? instrument.currency === 'GBX' ? `${new Intl.NumberFormat(language).format(instrument.price)} GBX` : new Intl.NumberFormat(language, { style: 'currency', currency: instrument.currency }).format(instrument.price) : '—'
   const previous = instrument.history?.at(-2)?.close
   const change = previous && instrument.price !== undefined ? instrument.price / previous - 1 : undefined
   return <>
@@ -202,7 +204,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
     </div>
     <div className="detail-content">
       <section className="instrument-summary">
-        <div className="summary-identity"><div><h2>{instrument.ticker}</h2><p>{instrument.name}</p><small>{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}</small></div>
+        <div className="summary-identity"><div><h2>{instrument.ticker}</h2><p>{instrument.name}</p><small>{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type], instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}</small></div>
           <div className="quote">{quote}{change !== undefined && <small className={change >= 0 ? 'positive' : 'negative'}>{new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', maximumFractionDigits: 2 }).format(change)} {message.dailyChange}</small>}{instrument.history?.at(-1) && <small>{instrument.history.at(-1)?.sessionDate}</small>}</div></div>
         <div className="summary-bottom">
           <div className="summary-status"><div><small>{message.trend}</small><TrendLabel instrument={instrument} message={message} /></div>
@@ -220,8 +222,8 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
         {saveError && <p role="alert">{message.saveError}</p>}
       </section>
       {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : error ? <div role="alert" className="no-results"><p>{errorText(error, message)}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : instrument.history ? <>
-        <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} />
-        {!illustrative && <p className="signal-rules">{stale && message.staleHistory + ' '}{message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory}</p>}
+        <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} nav={instrument.priceBasis === 'nav'} />
+        {!illustrative && <p className="signal-rules">{stale && message.staleHistory + ' '}{instrument.priceBasis === 'nav' ? message.navCoverage : message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory}</p>}
       </> : <p className="no-results">{message.noHistory}</p>}
       <p className="signal-rules">{instrument.strategy?.sessionDate && `${instrument.strategy.sessionDate} · `}{message[instrument.strategy?.rule ?? "signalPending"]}</p>
     </div>
@@ -253,6 +255,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
   const message = messages[language]
   const baseInstruments = demo ? discovered : [
     ...saved.map(item => ({
+      ...(listingIdentity(item.id).type ? listingIdentity(item.id) : undefined),
       ...(!provider ? fixtureListings.find(instrument => instrument.id === item.id) : undefined),
       ...discovered.find(instrument => instrument.id === item.id),
       ...item,
@@ -263,7 +266,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
     const history = histories[instrument.id]
     if (!history) return instrument
     const metrics = calculateTrend(history.prices, history.missingSessions)
-    return { ...instrument, currency: history.currency, history: history.prices, missingSessions: history.missingSessions, ...metrics, strategy: calculateSignal(metrics) }
+    return { ...instrument, currency: history.currency, priceBasis: history.priceBasis, history: history.prices, missingSessions: history.missingSessions, ...metrics, strategy: calculateSignal(metrics) }
   })
   const detail = instruments.find(instrument => instrument.id === detailTicker)
   const currentResponse = historyResponse?.id === selected && historyResponse.attempt === historyAttempt ? historyResponse : undefined
@@ -271,7 +274,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
   useEffect(() => {
     if (!selected || !provider) return
     const controller = new AbortController()
-    provider.dailyHistory({ instrumentId: selected, sessions: 500, throughSessionDate: eligibleHistoryDate() }, controller.signal).then(history => {
+    provider.dailyHistory({ instrumentId: selected, sessions: 500, throughSessionDate: eligibleHistoryDate(new Date(), selected) }, controller.signal).then(history => {
       if (controller.signal.aborted) return
       setHistories(current => ({ ...current, [selected]: history }))
       setHistoryResponse({ id: selected, attempt: historyAttempt })

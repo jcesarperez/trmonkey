@@ -1,19 +1,19 @@
 import Dexie, { type Table } from 'dexie'
-import { MarketDataError, type DailyHistory, type DailyHistoryRequest, type InstrumentMetadata, type MarketDataSource } from './marketData'
+import { MarketDataError, listingIdentity, normalizeCurrency, type DailyHistory, type DailyHistoryRequest, type InstrumentMetadata, type MarketDataSource } from './marketData'
 import { normalizeHistory } from './history'
 import { demoInstruments } from './instruments'
 
 export type InstrumentSearch = Pick<MarketDataSource, 'search'>
 
-export const fixtureListings: InstrumentMetadata[] = demoInstruments.map(({ id, ticker, mic, name, exchange, currency, type }) =>
-  ({ id, ticker, mic, name, exchange, currency, type }))
+export const fixtureListings: InstrumentMetadata[] = demoInstruments.map(({ id, ticker, mic, name, exchange, currency, type, isin }) =>
+  ({ id, ticker, mic, name, exchange, currency, type, isin }))
 
 export const fixtureSearch: InstrumentSearch = {
   async search(query, signal) {
     signal?.throwIfAborted()
     const normalized = query.trim().toLowerCase()
     return fixtureListings.filter(item =>
-      [item.ticker, item.name, item.id].some(value => value?.toLowerCase().includes(normalized)),
+      [item.ticker, item.name, item.id, item.isin].some(value => value?.toLowerCase().includes(normalized)),
     )
   },
 }
@@ -31,16 +31,17 @@ export function normalizeListings(data: unknown): InstrumentMetadata[] {
     if (!row || typeof row !== 'object') continue
     const ticker = field(row.symbol)?.toUpperCase()
     const mic = field(row.mic_code)?.toUpperCase()
-    const currency = field(row.currency)?.toUpperCase()
-    const country = field(row.country)?.toLowerCase()
+    const currency = normalizeCurrency(row.currency)
+    const country = field(row.country)
     const kind = field(row.instrument_type)?.toLowerCase()
-    if (!ticker || !mic || !supportedMics.has(mic) ||
-      (currency && currency !== 'USD') || (country && country !== 'united states') ||
-      (kind && kind !== 'common stock' && kind !== 'etf')) continue
-    const id = mic + ':' + ticker
+    const type = kind === 'etf' ? 'etf' : kind === 'mutual fund' ? 'mutualFund' : kind === 'common stock' ? 'stock' : undefined
+    if (!ticker || ticker.includes(':') || !mic || !/^[A-Z0-9]{4}$/.test(mic) || mic === 'XXXX' || (field(row.currency) && !currency)) continue
+    const legacy = supportedMics.has(mic) && (!currency || currency === 'USD') && (!country || ['united states', 'us'].includes(country.toLowerCase())) && type !== 'mutualFund'
+    if (legacy ? (kind && !type) : (!currency || (type !== 'etf' && type !== 'mutualFund'))) continue
+    const id = legacy ? `${mic}:${ticker}` : `${mic}:${ticker}:${type}:${currency}`
     if (!listings.has(id)) listings.set(id, {
-      id, ticker, mic, currency, name: field(row.instrument_name), exchange: field(row.exchange),
-      type: kind === 'etf' ? 'etf' : kind === 'common stock' ? 'stock' : undefined,
+      id, ticker, mic, currency, name: field(row.instrument_name), exchange: field(row.exchange), type,
+      country, timezone: field(row.exchange_timezone), isin: field(row.isin)?.toUpperCase(), requiredPlan: field(row.access?.plan),
     })
   }
   return [...listings.values()]
@@ -171,11 +172,11 @@ export class TwelveDataSearch implements MarketDataSource {
     if (retained && retained.history.throughSessionDate === request.throughSessionDate && retained.sessions >= request.sessions) {
       return { ...retained.history, prices: retained.history.prices.slice(-request.sessions) }
     }
-    const [mic, symbol] = request.instrumentId.split(':')
+    const { mic, ticker: symbol, type } = listingIdentity(request.instrumentId)
     try {
       // Twelve Data's daily end_date is exclusive. Normalize to the inclusive contract below.
       const endDate = new Date(Date.parse(request.throughSessionDate) + 86400000).toISOString().slice(0, 10)
-      const data = await this.request('time_series?' + new URLSearchParams({ symbol, mic_code: mic, interval: '1day', adjust: 'splits', outputsize: String(request.sessions), end_date: endDate }), combined)
+      const data = await this.request('time_series?' + new URLSearchParams({ symbol, mic_code: mic, interval: '1day', adjust: type === 'mutualFund' ? 'none' : 'splits', ...(type ? { type: type === 'mutualFund' ? 'Mutual Fund' : 'ETF' } : {}), outputsize: String(request.sessions), end_date: endDate }), combined)
       const history = normalizeHistory(data, request)
       combined.throwIfAborted()
       this.histories.set(request.instrumentId, { history, sessions: request.sessions })
@@ -201,7 +202,7 @@ export class TwelveDataSearch implements MarketDataSource {
     const existing = this.inFlight.get(normalized)
     if (existing && !existing.signal?.aborted) return existing.request
     const generation = this.controller.signal
-    const request = this.request('symbol_search?' + new URLSearchParams({ symbol: query.trim() }), AbortSignal.any([generation, ...(signal ? [signal] : [])]))
+    const request = this.request('symbol_search?' + new URLSearchParams({ symbol: /^[a-z]{2}[a-z0-9]{9}[0-9]$/i.test(query.trim()) ? query.trim().toUpperCase() : query.trim(), show_plan: 'true', outputsize: '120' }), AbortSignal.any([generation, ...(signal ? [signal] : [])]))
       .then(data => {
         const results = normalizeListings(data.data)
         generation.throwIfAborted()

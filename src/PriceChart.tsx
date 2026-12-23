@@ -26,7 +26,7 @@ function applyRange(chart: IChartApi | null, days: number, length: number) {
   else timeScale.setVisibleLogicalRange({ from: length - days, to: length - 1 })
 }
 
-export function PriceChart({ history, missingSessions, metrics, theme, message, language, illustrative }: { history: DailyPrice[]; missingSessions?: string[]; metrics: TrendMetrics; theme: Theme; message: Messages; language: Language; illustrative: boolean }) {
+export function PriceChart({ history, missingSessions, metrics, theme, message, language, illustrative, nav }: { history: DailyPrice[]; missingSessions?: string[]; metrics: TrendMetrics; theme: Theme; message: Messages; language: Language; illustrative: boolean; nav?: boolean }) {
   const container = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const [range, setRange] = useState<number>(252)
@@ -75,7 +75,7 @@ export function PriceChart({ history, missingSessions, metrics, theme, message, 
     </div>
     <div ref={container} className="price-chart" />
     <div className="chart-legend">
-      <span><i className="price-key" />{message.price}</span>
+      <span><i className="price-key" />{nav ? message.nav : message.price}</span>
       {averages.map(average => <span key={average.title}><i style={{ backgroundColor: average.color }} />{average.title} {metrics[average.metric] === undefined ? <span aria-label={message.missingData}>—</span> : number.format(metrics[average.metric]!)}</span>)}
     </div>
   </section>

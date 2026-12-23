@@ -1,5 +1,5 @@
 export type InstrumentId = string
-export type InstrumentType = 'stock' | 'etf'
+export type InstrumentType = 'stock' | 'etf' | 'mutualFund'
 
 /** Identity and reference data for an individual market listing. */
 export interface InstrumentMetadata {
@@ -10,6 +10,10 @@ export interface InstrumentMetadata {
   exchange?: string
   currency?: string
   type?: InstrumentType
+  isin?: string
+  country?: string
+  timezone?: string
+  requiredPlan?: string
 }
 
 /** A completed trading session, dated in the listing's exchange calendar. */
@@ -22,7 +26,7 @@ export interface DailyPrice {
   volume?: number
 }
 
-export type PriceBasis = 'splitAdjusted' | 'splitAndDividendAdjusted' | 'raw'
+export type PriceBasis = 'splitAdjusted' | 'splitAndDividendAdjusted' | 'raw' | 'nav'
 
 export interface DailyHistory {
   instrumentId: InstrumentId
@@ -68,4 +72,17 @@ export class MarketDataError extends Error {
 export interface MarketDataSource {
   search(query: string, signal?: AbortSignal): Promise<InstrumentMetadata[]>
   dailyHistory(request: DailyHistoryRequest, signal?: AbortSignal): Promise<DailyHistory>
+}
+
+// Expanded identities include the type and quoted currency. Legacy US IDs stay intact.
+export function listingIdentity(id: InstrumentId) {
+  const [mic, ticker, type, currency] = id.split(':')
+  return { mic, ticker, type: type as InstrumentType | undefined, currency: currency ?? 'USD' }
+}
+
+export function normalizeCurrency(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const code = value.trim()
+  if (code === 'GBp' || code === 'GBX') return 'GBX'
+  return /^[A-Z]{3}$/.test(code.toUpperCase()) ? code.toUpperCase() : undefined
 }

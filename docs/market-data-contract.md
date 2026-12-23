@@ -2,11 +2,40 @@
 
 ## Decision (#5)
 
-TRMonkey will use Twelve Data Basic with an individual API key entered by each user at runtime. The static PWA remains on GitHub Pages and communicates directly with Twelve Data over HTTPS. No backend or shared account is required. The initial coverage is USD-denominated US-listed common stocks and ETFs on NASDAQ, NYSE and NYSE Arca. Other exchanges, OTC, derivatives, funds, intraday and real-time signals are outside the initial scope.
+TRMonkey will use Twelve Data Basic with an individual API key entered by each user at runtime. The static PWA remains on GitHub Pages and communicates directly with Twelve Data over HTTPS. No backend or shared account is required. The initial coverage is USD-denominated US-listed common stocks and ETFs on NASDAQ, NYSE and NYSE Arca. Other instruments were outside the initial scope; the expanded scope is documented below. Intraday and real-time signals remain outside scope.
 
 The provider comparison is recorded in [market-data-providers.md](market-data-providers.md). The [Twelve Data research and live validation](twelve-data-byok.md) establishes successful name/ticker searches and 250 distinct daily price observations for each of AAPL, JPM, SPY and VTI with a real Basic account, including CORS and authentication headers. Only 249 prior dates were counted toward the historical requirement because the final response date was still inside the provider's EOD publication window. A follow-up test returned 500 distinct prior-day-bounded observations for AAPL and SPY, at one credit per instrument. The technical provider dependency for #2 and #4 is resolved.
 
 The individual user's private-use model is the selected design assumption. Twelve Data has not expressly confirmed that a public static BYOK client qualifies for Basic personal use or specified an active-plan cache lifetime. The following cache limits are TRMonkey's conservative product choices, subject to the applicable provider and dataset terms. They do not establish external-display or redistribution rights. See [usage guidance](https://support.twelvedata.com/en/articles/18932660-how-you-can-use-the-data) and [Terms of Use, §§2, 4, 12 and 16](https://twelvedata.com/terms).
+
+## Expanded coverage (#9)
+
+The prototype accepts the original US common stocks and ETFs, plus ETFs and mutual funds from the Twelve Data catalog with an identifiable MIC, ticker and three-letter quoted currency. International equities, derivatives, instruments without an identifiable listing and other fund types remain outside scope. A catalog match is selectable even when the account cannot retrieve its history.
+
+### Provider coverage and validation
+
+On December 23, 2026, public `/symbol_search` requests with `show_plan=true` and the provider's demo credential returned the following real listings. The provider also publishes recent historical observations for the linked international examples.
+
+| Instrument | Listing | Quoted currency | Minimum individual plan reported |
+| --- | --- | --- | --- |
+| [iShares NASDAQ 100 UCITS ETF USD (Acc)](https://twelvedata.com/markets/365491/etf/lse/cndx/historical-data) | XLON:CNDX | USD | Grow |
+| [Same accumulating fund, Amsterdam listing](https://twelvedata.com/markets/435475/etf/euronext/cndx/historical-data) | XAMS:CNDX | EUR | Grow |
+| [Invesco EQQQ NASDAQ-100 UCITS ETF Dist](https://twelvedata.com/markets/290025/etf/xetr/eqqq/historical-data) | XETR:EQQQ | EUR | Grow |
+| [Invesco EQQQ, London listing](https://twelvedata.com/markets/683933/etf/lse/eqqq/historical-data) | XLON:EQQQ | GBp | Grow |
+| [Fidelity MSCI World Index Fund EUR P Acc](https://twelvedata.com/markets/188782/mutual-fund/fsx/0p0001cldk/historical-data) | XFRA:0P0001CLDK | EUR | Grow |
+| Vanguard 500 Index Fund Admiral Shares | XNAS:VFIAX | USD | Basic |
+
+ISIN `IE00B53SZB19` returned multiple listings, including the London USD and GBp and Amsterdam EUR listings. EQQQ also returned an unrelated USD US ETF, demonstrating why ticker alone cannot identify an instrument. Direct demo `/time_series` calls for EQQQ, CNDX, 0P0001CLDK and VFIAX returned HTTP 401. Live authenticated 200/500-observation depth and NAV semantics for these new listings therefore still require validation with an appropriately entitled account. Catalog pages and public search verify availability and recent observations, but do not establish that the user's account can retrieve them.
+
+[Individual pricing](https://twelvedata.com/pricing) lists Basic at $0, Grow from $29/month for global EOD securities, and Pro from $99/month with wider market access and mutual funds NAV. The per-symbol search results report the minimum plan for that catalog entry; actual endpoint access remains authoritative. Dedicated fund metadata endpoints require higher plans, and the Basic search endpoint can look up an ISIN without the add-on needed to return ISIN values. A paid plan or another provider with suitable market licenses would be necessary where Basic lacks access. The existing individual-key private-use assumption and unresolved public deployment licensing remain applicable.
+
+### Expanded identity and observations
+
+- Preserve existing USD US IDs (`MIC:TICKER`). New ETF/fund IDs include `MIC:TICKER:TYPE:CURRENCY` to retain distinct listings and quoted share classes, including USD and EUR classes. Search accepts names, symbols and ISIN in the `symbol` parameter, requests up to 120 matches, and displays the minimum plan when supplied. ISIN is optional metadata; several listings may share an ISIN. Missing MIC or currency for expanded entries is unsupported.
+- Keep ticker and MIC in collection records as before. Expanded IDs carry type and currency so saved instruments can be identified after reload without persisting provider metadata. A change of MIC, ticker, share class or quoted currency may require migration. If identical provider ticker/MIC/type combinations return the wrong currency, reject the history rather than silently accepting a different listing.
+- ETF histories request split-adjusted local-market closing prices. Mutual funds use reported daily valuations with `adjust=none` and the explicit `Mutual Fund` type, classified as NAV observations. This preserves reported NAV changes, including distributions and any unit splits; there is no total-return reconstruction or currency conversion. The provider's `close` is used as the NAV for mutual-fund rows, subject to the live validation noted above. Reject mismatched type, MIC, ticker or currency. GBp/GBX represents British pence and remains in pence, without conversion to pounds. Other quoted units are displayed using the provider's currency code.
+- Keep daily observation dates as returned in the venue's local calendar. For expanded listings, including US mutual funds, request through two UTC calendar dates prior to today, leaving a conservative publication buffer across time zones and funds that publish after valuation. The previous US stock/ETF New York schedule remains unchanged. A fund valuation calendar may differ from the exchange calendar, so individual holidays and publication gaps are not synthesized. The data date is shown and SMA windows count valid reported observations; known missing sessions invalidate affected windows. Coverage remains unverified without a calendar integration.
+- Request up to 500 observations from the same `/time_series` endpoint. Use existing per-key quota, in-memory history and lookup retention, cancellation and credential separation. Paid accounts retain the prototype's conservative 8/minute and 800/day scheduler. Entitlement failures are localized and do not remove collection membership. See [symbol search](https://twelvedata.com/docs/discovery/symbol-search) and [time series](https://twelvedata.com/docs/market-data/time-series).
 
 ## Data contract
 
@@ -21,7 +50,9 @@ The TypeScript contract in [`src/marketData.ts`](../src/marketData.ts) is the ap
 | `MarketDataSource` | Asynchronous `search` and `dailyHistory` methods, with optional cancellation via `AbortSignal`. |
 | `MarketDataError` | Recoverable provider/network failures with a stable error code and optional retry delay. |
 
-### Instrument discovery
+### Instrument discovery (baseline)
+
+The expanded policy in #9 supersedes the initial scope and identity rules below for new ETF and mutual fund listings.
 
 - Use [`/symbol_search`](https://twelvedata.com/docs/discovery/symbol-search) with the trimmed query and map `symbol`, `instrument_name`, `mic_code`, exchange, currency and instrument type. Apply case-insensitive query normalization for the cache. Restrict results to the initial US scope by country, currency, listing MIC and supported security types when those details are available.
 - Identify a listing with the normalized `MIC:TICKER` key, e.g. `XNGS:AAPL`, `XNYS:JPM`, `ARCX:SPY`. Preserve the exact MIC received and the symbol needed for history. NASDAQ segment MICs can differ from its operating MIC, so the exact listing identity matters. Duplicate results with the same normalized listing key collapse to one. Multiple markets with the same ticker remain distinct; exclude secondary trading venues like IEX from the initial scope. These IDs are stable for the listing and ticker, and can be migrated if the exchange or symbol changes later.
@@ -29,7 +60,9 @@ The TypeScript contract in [`src/marketData.ts`](../src/marketData.ts) is the ap
 - The search result does not contain analytical state or collection membership. Join membership by `instrument.id` using the local portfolio/watchlist store. Existing illustrative data can be adapted with fixture IDs in #2.
 - Search results can include listings outside the caller's access entitlement. A returned result does not guarantee historical data availability. Handle entitlement failure only when history is requested. [Catalog and entitlement guidance](https://support.twelvedata.com/en/articles/5332349-commercial-and-personal-usage).
 
-### Historical data
+### Historical data (baseline)
+
+The #9 observation and publication policies apply to expanded instruments.
 
 - Use [`/time_series`](https://twelvedata.com/docs/market-data/time-series) with the selected `symbol`, explicit `mic_code`, `interval=1day`, `adjust=splits`, and appropriate date range/output size. Ensure the returned symbol, MIC, currency and interval match the request. Confirm the currency from the returned metadata before displaying or calculating prices.
 - Use split-adjusted closing prices for all SMAs, price distances and displayed historical series. This avoids artificial price discontinuities from splits while retaining actual price movements around dividends. Record `priceBasis: 'splitAdjusted'` so histories from other bases cannot be mixed. Dividends are not reinvested, and this is a price-trend model rather than total-return analysis.

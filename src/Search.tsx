@@ -75,7 +75,7 @@ export function Search({ instruments, source, message, onSelect }: {
           return <button key={instrument.id} id={'result-' + instrument.id} role="option" tabIndex={-1}
             aria-selected={index === active} className={index === active ? 'active-result' : ''} onMouseDown={event => event.preventDefault()} onClick={() => select(instrument)}>
             <span className="search-identity"><strong>{instrument.ticker}</strong><span>{instrument.name ?? instrument.ticker}</span></span>
-            <span className="search-meta">{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}
+            <span className="search-meta">{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type], instrument.isin, instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}
               <span className="membership">{collections.map(collection => message[collection]).join(' · ')}</span></span>
           </button>
         })}

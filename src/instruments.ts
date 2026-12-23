@@ -1,4 +1,4 @@
-import type { DailyPrice, InstrumentMetadata } from './marketData'
+import type { DailyPrice, InstrumentMetadata, PriceBasis } from './marketData'
 import { calculateTrend, type Trend, type TrendMetrics } from './trendMetrics'
 import { calculateSignal, type Signal, type StrategyResult } from './strategy'
 
@@ -8,6 +8,7 @@ export type Collection = 'portfolio' | 'watchlist'
 export type { Signal } from './strategy'
 
 export interface Instrument extends InstrumentMetadata, TrendMetrics {
+  priceBasis?: PriceBasis
   strategy?: StrategyResult
   history?: DailyPrice[]
   missingSessions?: string[]
@@ -75,6 +76,16 @@ export const demoInstruments: DemoInstrument[] = examples.map(([ticker, name, ex
     type: ['SPY', 'QQQ', 'VTI', 'GLD'].includes(ticker) ? 'etf' : 'stock',
   }
 })
+
+// Representative expanded listings, with synthetic histories for local UI review only.
+for (const metadata of [
+  { id: 'XAMS:CNDX:etf:EUR', ticker: 'CNDX', mic: 'XAMS', name: 'iShares NASDAQ 100 UCITS ETF USD (Acc)', exchange: 'Euronext Amsterdam', currency: 'EUR', isin: 'IE00B53SZB19', type: 'etf' as const, priceBasis: 'splitAdjusted' as const },
+  { id: 'XFRA:0P0001CLDK:mutualFund:EUR', ticker: '0P0001CLDK', mic: 'XFRA', name: 'Fidelity MSCI World Index Fund EUR P Acc', exchange: 'Frankfurt', currency: 'EUR', type: 'mutualFund' as const, priceBasis: 'nav' as const },
+]) {
+  const history = demoHistory(metadata.type === 'etf' ? 1450 : 14.5, 2.5)
+  const metrics = calculateTrend(history)
+  demoInstruments.push({ ...metadata, ...metrics, history, price: metrics.price!, difference: metrics.difference!, strategy: calculateSignal(metrics), collections: ['watchlist'] })
+}
 
 export type Sort = 'default' | 'name' | 'difference' | 'trend' | 'signal'
 export interface ListOptions {

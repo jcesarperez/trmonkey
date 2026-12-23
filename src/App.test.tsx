@@ -71,3 +71,17 @@ test('calculates the distance from the same 50-session series displayed by the c
   expect(distanceFromSma50(history.slice(-49))).toBeUndefined()
   expect(distanceFromSma50([...history.slice(-49), { ...history.at(-1)!, close: 0 }])).toBeUndefined()
 })
+
+test('filters and sorts calculated signals, keeping unavailable signals last', () => {
+  const missing: Instrument = { id: 'XNYS:NEW', ticker: 'NEW', mic: 'XNYS', collections: ['portfolio'] }
+  const instruments = [...demoInstruments, missing]
+  const bought = visibleInstruments(instruments, { ...defaultOptions, signals: ['buy'], unknownSignal: false })
+  expect(bought.length).toBeGreaterThan(0)
+  expect(bought.every(instrument => instrument.strategy?.signal === 'buy')).toBe(true)
+  for (const direction of ['asc', 'desc'] as const) {
+    const sorted = visibleInstruments(instruments, { ...defaultOptions, sort: 'signal', direction })
+    expect(sorted[0].strategy?.signal).toBe(direction === 'asc' ? 'sell' : 'buy')
+    expect(sorted.at(-1)).toBe(missing)
+  }
+  expect(visibleInstruments(instruments, { ...defaultOptions, signals: [] })).toEqual([missing])
+})

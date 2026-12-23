@@ -9,7 +9,7 @@ The project is in an early prototype stage. The following capabilities are plann
 - Search for instruments by name or identifier.
 - Track instruments in a portfolio, a watchlist, or both, and filter and sort them by trend and other relevant indicators.
 - Inspect an instrument's price history and moving averages, with an at-a-glance trend indicator.
-- Display buy, hold, and sell signals once the signal strategy has been defined.
+- Display buy, hold, and sell signals from the daily SMA alignment strategy.
 - Provide English and Spanish interfaces, with light and dark themes.
 
 Implementation work is tracked in [GitHub Issues](https://github.com/jcesarperez/trmonkey/issues).
@@ -29,7 +29,7 @@ React · TypeScript · Vite · Tailwind CSS · vite-plugin-pwa · Lightweight Ch
 
 The initial trend model uses 10-, 50-, and 200-session simple moving averages (SMAs) and five trend levels: strongly bullish, bullish, neutral, bearish, and strongly bearish. See the [SMA trend specification](docs/sma-trend.md) for calculation and classification rules.
 
-Buy, hold, and sell are separate strategy signals. Their decision rules remain to be defined before implementation. Trend and signal calculations will be independent of the user interface.
+Buy, hold, and sell are separate strategy signals calculated from the latest completed close, SMA 50 and SMA 200. See the [strategy specification](docs/strategy.md) for the rules and limitations. Trend and signal calculations are independent of the user interface.
 
 Twelve Data Basic is the selected market data provider for the prototype, using individual API keys and direct browser requests. See the [market data contract and cache strategy](docs/market-data-contract.md) for the initial market coverage, price basis, authentication, cache policy and outstanding public-use licensing questions.
 

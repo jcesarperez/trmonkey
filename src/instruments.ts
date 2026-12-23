@@ -1,48 +1,49 @@
 import type { DailyPrice, InstrumentMetadata } from './marketData'
 import { calculateTrend, type Trend, type TrendMetrics } from './trendMetrics'
+import { calculateSignal, type Signal, type StrategyResult } from './strategy'
 
 export type { Trend } from './trendMetrics'
 
 export type Collection = 'portfolio' | 'watchlist'
-export type Signal = 'buy' | 'hold' | 'sell'
+export type { Signal } from './strategy'
 
 export interface Instrument extends InstrumentMetadata, TrendMetrics {
-  signal?: Signal
+  strategy?: StrategyResult
   history?: DailyPrice[]
   missingSessions?: string[]
   collections: Collection[]
 }
 
-export type DemoInstrument = Instrument & Required<Pick<Instrument, 'price' | 'difference' | 'signal' | 'currency' | 'history'>>
+export type DemoInstrument = Instrument & Required<Pick<Instrument, 'price' | 'difference' | 'strategy' | 'currency' | 'history'>>
 
 export const trends: Trend[] = ['strongBullish', 'bullish', 'neutral', 'bearish', 'strongBearish']
 export const signals: Signal[] = ['buy', 'hold', 'sell']
 
 // Demonstration values for the shell. These are illustrative, not market observations.
-const examples: [string, string, string, number, number, Signal, Collection[]][] = [
-  ['NVDA', 'NVIDIA', 'NASDAQ', 142.36, 12.8, 'buy', ['portfolio', 'watchlist']],
-  ['AAPL', 'Apple', 'NASDAQ', 229.84, 5.2, 'hold', ['portfolio']],
-  ['MSFT', 'Microsoft', 'NASDAQ', 418.71, 3.8, 'hold', ['portfolio']],
-  ['AMZN', 'Amazon', 'NASDAQ', 187.62, 2.4, 'hold', ['watchlist']],
-  ['GOOGL', 'Alphabet', 'NASDAQ', 176.53, 0.6, 'hold', ['watchlist']],
-  ['META', 'Meta Platforms', 'NASDAQ', 587.39, 8.1, 'buy', ['portfolio']],
-  ['TSLA', 'Tesla', 'NASDAQ', 248.50, -6.3, 'sell', ['watchlist']],
-  ['AMD', 'Advanced Micro Devices', 'NASDAQ', 156.82, -11.2, 'sell', ['watchlist']],
-  ['SPY', 'SPDR S&P 500 ETF', 'NYSE Arca', 578.24, 4.1, 'hold', ['portfolio']],
-  ['QQQ', 'Invesco QQQ Trust', 'NASDAQ', 493.18, 5.7, 'hold', ['portfolio']],
-  ['JPM', 'JPMorgan Chase', 'NYSE', 219.34, 3.4, 'hold', ['watchlist']],
-  ['V', 'Visa', 'NYSE', 281.17, 1.8, 'hold', ['portfolio']],
-  ['KO', 'Coca-Cola', 'NYSE', 68.12, -0.5, 'hold', ['watchlist']],
-  ['DIS', 'Walt Disney', 'NYSE', 96.71, -3.2, 'hold', ['watchlist']],
-  ['NFLX', 'Netflix', 'NASDAQ', 711.29, 9.6, 'buy', ['watchlist']],
-  ['COST', 'Costco', 'NASDAQ', 891.36, 4.5, 'hold', ['watchlist']],
-  ['PEP', 'PepsiCo', 'NASDAQ', 174.83, -1.6, 'hold', ['portfolio']],
-  ['WMT', 'Walmart', 'NYSE', 80.91, 6.7, 'buy', ['watchlist']],
-  ['INTC', 'Intel', 'NASDAQ', 23.41, -9.8, 'sell', ['watchlist']],
-  ['ADBE', 'Adobe', 'NASDAQ', 503.84, -2.8, 'hold', ['watchlist']],
-  ['CRM', 'Salesforce', 'NYSE', 288.56, 1.2, 'hold', ['watchlist']],
-  ['VTI', 'Vanguard Total Stock Market ETF', 'NYSE Arca', 284.19, 3.7, 'hold', []],
-  ['GLD', 'SPDR Gold Shares', 'NYSE Arca', 246.95, 4.9, 'hold', []],
+const examples: [string, string, string, number, number, Collection[]][] = [
+  ['NVDA', 'NVIDIA', 'NASDAQ', 142.36, 12.8, ['portfolio', 'watchlist']],
+  ['AAPL', 'Apple', 'NASDAQ', 229.84, 5.2, ['portfolio']],
+  ['MSFT', 'Microsoft', 'NASDAQ', 418.71, 3.8, ['portfolio']],
+  ['AMZN', 'Amazon', 'NASDAQ', 187.62, 2.4, ['watchlist']],
+  ['GOOGL', 'Alphabet', 'NASDAQ', 176.53, 0.6, ['watchlist']],
+  ['META', 'Meta Platforms', 'NASDAQ', 587.39, 8.1, ['portfolio']],
+  ['TSLA', 'Tesla', 'NASDAQ', 248.50, -6.3, ['watchlist']],
+  ['AMD', 'Advanced Micro Devices', 'NASDAQ', 156.82, -11.2, ['watchlist']],
+  ['SPY', 'SPDR S&P 500 ETF', 'NYSE Arca', 578.24, 4.1, ['portfolio']],
+  ['QQQ', 'Invesco QQQ Trust', 'NASDAQ', 493.18, 5.7, ['portfolio']],
+  ['JPM', 'JPMorgan Chase', 'NYSE', 219.34, 3.4, ['watchlist']],
+  ['V', 'Visa', 'NYSE', 281.17, 1.8, ['portfolio']],
+  ['KO', 'Coca-Cola', 'NYSE', 68.12, -0.5, ['watchlist']],
+  ['DIS', 'Walt Disney', 'NYSE', 96.71, -3.2, ['watchlist']],
+  ['NFLX', 'Netflix', 'NASDAQ', 711.29, 9.6, ['watchlist']],
+  ['COST', 'Costco', 'NASDAQ', 891.36, 4.5, ['watchlist']],
+  ['PEP', 'PepsiCo', 'NASDAQ', 174.83, -1.6, ['portfolio']],
+  ['WMT', 'Walmart', 'NYSE', 80.91, 6.7, ['watchlist']],
+  ['INTC', 'Intel', 'NASDAQ', 23.41, -9.8, ['watchlist']],
+  ['ADBE', 'Adobe', 'NASDAQ', 503.84, -2.8, ['watchlist']],
+  ['CRM', 'Salesforce', 'NYSE', 288.56, 1.2, ['watchlist']],
+  ['VTI', 'Vanguard Total Stock Market ETF', 'NYSE Arca', 284.19, 3.7, []],
+  ['GLD', 'SPDR Gold Shares', 'NYSE Arca', 246.95, 4.9, []],
 ]
 
 function demoHistory(price: number, difference: number): DailyPrice[] {
@@ -63,13 +64,13 @@ function demoHistory(price: number, difference: number): DailyPrice[] {
   })
 }
 
-export const demoInstruments: DemoInstrument[] = examples.map(([ticker, name, exchange, price, difference, signal, collections]) => {
+export const demoInstruments: DemoInstrument[] = examples.map(([ticker, name, exchange, price, difference, collections]) => {
   const history = demoHistory(price, difference)
   const metrics = calculateTrend(history)
   return {
     id: (exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX') + ':' + ticker,
     mic: exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX',
-    ticker, name, exchange, ...metrics, price, difference: metrics.difference!, signal, collections, history,
+    ticker, name, exchange, ...metrics, price, difference: metrics.difference!, strategy: calculateSignal(metrics), collections, history,
     currency: 'USD',
     type: ['SPY', 'QQQ', 'VTI', 'GLD'].includes(ticker) ? 'etf' : 'stock',
   }
@@ -100,7 +101,7 @@ export function visibleInstruments<T extends Instrument>(instruments: T[], optio
   const result = instruments.filter(instrument =>
     instrument.collections.some(collection => options.collections.includes(collection)) &&
     (instrument.trend ? options.trends.includes(instrument.trend) : options.unknownTrend) &&
-    (instrument.signal ? options.signals.includes(instrument.signal) : options.unknownSignal),
+    (instrument.strategy?.signal ? options.signals.includes(instrument.strategy.signal) : options.unknownSignal),
   )
   const direction = options.direction === 'asc' ? 1 : -1
   function compare(a: number | undefined, b: number | undefined) {
@@ -112,7 +113,7 @@ export function visibleInstruments<T extends Instrument>(instruments: T[], optio
     case 'name': return result.sort((a, b) => direction * (a.name ?? a.ticker).localeCompare(b.name ?? b.ticker, language))
     case 'difference': return result.sort((a, b) => compare(a.difference, b.difference))
     case 'trend': return result.sort((a, b) => compare(a.trend ? -trends.indexOf(a.trend) : undefined, b.trend ? -trends.indexOf(b.trend) : undefined))
-    case 'signal': return result.sort((a, b) => compare(a.signal ? -signals.indexOf(a.signal) : undefined, b.signal ? -signals.indexOf(b.signal) : undefined))
+    case 'signal': return result.sort((a, b) => compare(a.strategy?.signal ? -signals.indexOf(a.strategy.signal) : undefined, b.strategy?.signal ? -signals.indexOf(b.strategy.signal) : undefined))
     default: return result
   }
 }

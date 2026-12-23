@@ -10,6 +10,7 @@ import { fixtureListings, fixtureSearch, TwelveDataSearch } from './instrumentSe
 import type { DailyHistory, InstrumentMetadata } from './marketData'
 import { eligibleHistoryDate } from './history'
 import { calculateTrend } from './trendMetrics'
+import { calculateSignal } from './strategy'
 
 export type { Language } from './messages'
 
@@ -20,6 +21,11 @@ function Membership({ instrument, message }: { instrument: Instrument; message: 
 function TrendLabel({ instrument, message }: { instrument: Instrument; message: Messages }) {
   if (!instrument.trend) return <span className="trend-label">{message.missingData}</span>
   return <span className="trend-label" title={instrument.calculationDate}><i className={'trend-dot ' + instrument.trend} />{message[instrument.trend]}</span>
+}
+
+function SignalLabel({ instrument, message }: { instrument: Instrument; message: Messages }) {
+  const strategy = instrument.strategy
+  return <span className="signal-label" title={strategy?.sessionDate}>{strategy?.signal ? message[strategy.signal] : <Missing message={message} />}</span>
 }
 
 function Missing({ message }: { message: Messages }) {
@@ -166,7 +172,7 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
             const value = instrument[`sma${period}`]
             return `SMA ${period}: ${value === undefined ? message.missingData : smaNumber.format(value)}`
           }).join(" / ")}><TrendLabel instrument={instrument} message={message} />{instrument.calculationDate && <small>{instrument.calculationDate}</small>}</div>
-          <span role="cell"><span className="signal-label">{instrument.signal ? message[instrument.signal] : <Missing message={message} />}</span></span>
+          <span role="cell"><SignalLabel instrument={instrument} message={message} /></span>
         </div>)}
       </div>
       {loading ? <p className="empty-state" role="status">{message.listLoading}</p> : error ? <div className="empty-state" role="alert"><p>{message.listError}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : rows.length === 0 && <div className="empty-state"><h3>{saved ? message.filteredEmpty : message.empty}</h3>
@@ -200,7 +206,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
           <div className="quote">{quote}{change !== undefined && <small className={change >= 0 ? 'positive' : 'negative'}>{new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', maximumFractionDigits: 2 }).format(change)} {message.dailyChange}</small>}{instrument.history?.at(-1) && <small>{instrument.history.at(-1)?.sessionDate}</small>}</div></div>
         <div className="summary-bottom">
           <div className="summary-status"><div><small>{message.trend}</small><TrendLabel instrument={instrument} message={message} /></div>
-            <div><small>{message.signal}</small><span className="signal-label">{instrument.signal ? message[instrument.signal] : <Missing message={message} />}</span></div></div>
+            <div><small>{message.signal}</small><SignalLabel instrument={instrument} message={message} /></div></div>
           <div className="collection-actions">
             {(['portfolio', 'watchlist'] as const).map(collection => {
               const included = instrument.collections.includes(collection)
@@ -217,7 +223,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
         <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} />
         {!illustrative && <p className="signal-rules">{stale && message.staleHistory + ' '}{message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory}</p>}
       </> : <p className="no-results">{message.noHistory}</p>}
-      <p className="signal-rules">{message.rules}</p>
+      <p className="signal-rules">{instrument.strategy?.sessionDate && `${instrument.strategy.sessionDate} · `}{message[instrument.strategy?.rule ?? "signalPending"]}</p>
     </div>
   </>
 }
@@ -255,7 +261,9 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
   ]
   const instruments = baseInstruments.map(instrument => {
     const history = histories[instrument.id]
-    return history ? { ...instrument, currency: history.currency, history: history.prices, missingSessions: history.missingSessions, ...calculateTrend(history.prices, history.missingSessions) } : instrument
+    if (!history) return instrument
+    const metrics = calculateTrend(history.prices, history.missingSessions)
+    return { ...instrument, currency: history.currency, history: history.prices, missingSessions: history.missingSessions, ...metrics, strategy: calculateSignal(metrics) }
   })
   const detail = instruments.find(instrument => instrument.id === detailTicker)
   const currentResponse = historyResponse?.id === selected && historyResponse.attempt === historyAttempt ? historyResponse : undefined

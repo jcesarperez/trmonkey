@@ -1,0 +1,47 @@
+// @vitest-environment happy-dom
+import 'fake-indexeddb/auto'
+import { expect, test, vi } from 'vitest'
+import { EulerpoolSearch } from './instrumentSearch'
+
+const metadata = { exchange: 'XETRA', venue: 'XETRA', code: 'XNAS', name: 'Xtrackers NASDAQ 100 UCITS ETF 1C', isin: 'IE00BMFKG444', currency: 'EUR', type: 'ETF' }
+const throughSessionDate = '2026-12-22'
+const days = Array.from({ length: 550 }, (_, index) => new Date(Date.parse(throughSessionDate) - index * 86400000).toISOString().slice(0, 10))
+const eod = days.map((date, index) => ({ exchange: 'XETRA', code: 'XNAS', date, close: 59.44 - index / 100 }))
+const chart = { currency: 'EUR', t: days.map(date => Date.parse(date) / 1000), c: eod.map(row => row.close) }
+const request = { instrumentId: 'XETR:XNAS:etf:EUR', sessions: 500, throughSessionDate }
+
+test('loads recent daily ETF prices from global EOD rather than the stale legacy quotes', async () => {
+  const provider = new EulerpoolSearch('fixture-key')
+  const mock = vi.spyOn(provider as unknown as { request(path: string): Promise<unknown> }, 'request').mockImplementation(async path => {
+    if (path.startsWith('market/global/tickers?')) return [metadata]
+    if (path.startsWith('market/global/eod/XETRA/XNAS?')) return eod
+    if (path.startsWith('market/global/splits?')) return []
+    throw new Error('Unexpected request: ' + path)
+  })
+  try {
+    await provider.search('IE00BMFKG444')
+    const history = await provider.dailyHistory(request)
+    expect(history.prices).toHaveLength(500)
+    expect(history.prices.at(-1)).toEqual({ sessionDate: throughSessionDate, close: 59.44 })
+    expect(history.stale).toBe(false)
+    expect(mock).toHaveBeenCalledTimes(3)
+  } finally { provider.disconnect() }
+})
+
+test('falls back to the full daily chart series when global EOD has insufficient data', async () => {
+  const provider = new EulerpoolSearch('fixture-key')
+  const mock = vi.spyOn(provider as unknown as { request(path: string): Promise<unknown> }, 'request').mockImplementation(async path => {
+    if (path.startsWith('market/global/tickers?')) return [metadata]
+    if (path.startsWith('market/global/eod/XETRA/XNAS?')) return eod.slice(0, 7)
+    if (path.startsWith('charting/ohlcv/XNAS.DE?')) return chart
+    throw new Error('Unexpected request: ' + path)
+  })
+  try {
+    await provider.search('IE00BMFKG444')
+    const history = await provider.dailyHistory(request)
+    expect(history.prices).toHaveLength(500)
+    expect(history.prices.at(-1)).toEqual({ sessionDate: throughSessionDate, close: 59.44 })
+    expect(history.priceBasis).toBe('providerQuote')
+    expect(mock).toHaveBeenCalledTimes(3)
+  } finally { provider.disconnect() }
+})

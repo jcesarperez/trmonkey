@@ -51,6 +51,13 @@ Before integrating a change, run `npm test` and `npm run build`, and resolve fai
 
 Before pushing an implementation change to `develop` (directly or through a pull request), start the local development server, verify that it responds, and provide the user with a working local URL (for example, `http://localhost:5173/`) and the test and build results. Leave the server running for the user's review. Wait for the user's explicit approval before pushing or integrating the change into `develop`.
 
+### Eulerpool quota and test data
+
+- Eulerpool is the active provider. Its personal free plan allows 100 API requests per UTC day and 1,000 per month. TRMonkey conservatively reserves one credit per attempted HTTP request, including searches, metadata, history and split lookups. A connected app reload validates the key and loads the saved list, so repeated reloads consume credits.
+- Prefer deterministic Vitest fixtures, mocked HTTP responses and the local `?demo` entry point for UI, formatting, contracts, regressions and responsive checks. Do not query Eulerpool merely to rediscover an already documented response or revalidate an unrelated interface change.
+- Use [Eulerpool API examples](docs/eulerpool-api-examples.md) and existing provider fixtures before making live requests. When a live check reveals a new schema or edge case, record a minimal anonymized response shape and add a synthetic regression fixture. Never include API keys, authorization headers containing secrets, portfolio details or full historical market datasets in committed examples or logs.
+- Reserve live verification for new endpoints, authentication/CORS, freshness, actual coverage and other behavior that cannot be established locally. Test a small representative set, reuse available results, avoid repeated connected-page reloads and stop live probes when the provider rate limits the account. Respect its daily and monthly resets; continue independent work with fixtures.
+
 The production PWA uses a relative base path (`./`) for GitHub Pages. Keep asset paths, manifest scope and service-worker behavior compatible with that deployment.
 
 ## Trunk-based development (TBD)

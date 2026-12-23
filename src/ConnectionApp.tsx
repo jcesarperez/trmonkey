@@ -25,7 +25,7 @@ export function ConnectionApp({ initialLanguage, initialTheme }: { initialLangua
 
   if (connection.provider || (demo && !connection.stored && !connection.loading)) {
     return <App key={connection.revision ?? 'demo'} initialLanguage={language} initialTheme={theme}
-      initialProvider={connection.provider} demoMode={!connection.provider} onSetup={() => setDemo(false)}
+      initialProvider={connection.provider} demoMode={demo && !connection.provider} onSetup={() => setDemo(false)}
       onConfigure={connection.configure} onRemove={connection.remove} onLanguageChange={changeLanguage} onThemeChange={changeTheme} />
   }
 
@@ -56,8 +56,8 @@ export function ConnectionApp({ initialLanguage, initialTheme }: { initialLangua
           <p>{message.setupIntro}</p>
           {Boolean(connection.error) && <div role="alert" className="connection-error"><p>{connectionErrorText(connection.error, message)}</p>{connection.error instanceof CredentialStorageError && <button className="reset-button" onClick={connection.retry}>{message.retry}</button>}</div>}
           <ol className="welcome-steps">
-            <li><div><h3>{message.createAccount}</h3><p>{message.createAccountHint}</p><a href="https://twelvedata.com/login" target="_blank" rel="noopener noreferrer">{message.openTwelveData} ↗</a></div></li>
-            <li><div><h3>{message.copyKey}</h3><p>{message.copyKeyHint}</p><a href="https://twelvedata.com/apikey" target="_blank" rel="noopener noreferrer">{message.openApiKey} ↗</a></div></li>
+            <li><div><h3>{message.createAccount}</h3><p>{message.createAccountHint}</p><a href="https://eulerpool.com/developers/register" target="_blank" rel="noopener noreferrer">{message.openEulerpool} ↗</a></div></li>
+            <li><div><h3>{message.copyKey}</h3><p>{message.copyKeyHint}</p><a href="https://eulerpool.com/developers/dashboard" target="_blank" rel="noopener noreferrer">{message.openApiKey} ↗</a></div></li>
             <li><div><h3>{message.configureKey}</h3><KeyForm message={message} onConfigure={connection.configure} /></div></li>
           </ol>
           <div className="demo-choice"><button className="reset-button" onClick={() => setDemo(true)}>{message.exploreDemo}</button><p>{message.demoWarning}</p></div>

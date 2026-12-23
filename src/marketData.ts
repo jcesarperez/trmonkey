@@ -1,10 +1,14 @@
+export const minimumSearchLength = 3
+
 export type InstrumentId = string
+export const isShareClass = (id: InstrumentId) => id.startsWith('NAV:')
 export type InstrumentType = 'stock' | 'etf' | 'mutualFund'
 
-/** Identity and reference data for an individual market listing. */
+/** Identity and reference data for a market listing or NAV share class. */
 export interface InstrumentMetadata {
   id: InstrumentId
   ticker: string
+  aliases?: string[]
   mic: string
   name?: string
   exchange?: string
@@ -13,10 +17,12 @@ export interface InstrumentMetadata {
   isin?: string
   country?: string
   timezone?: string
+  source?: string
+  sourceUrl?: string
   requiredPlan?: string
 }
 
-/** A completed trading session, dated in the listing's exchange calendar. */
+/** A completed trading session or reported share-class valuation date. */
 export interface DailyPrice {
   sessionDate: string // YYYY-MM-DD
   close: number
@@ -26,11 +32,12 @@ export interface DailyPrice {
   volume?: number
 }
 
-export type PriceBasis = 'splitAdjusted' | 'splitAndDividendAdjusted' | 'raw' | 'nav'
+export type PriceBasis = 'splitAdjusted' | 'splitAndDividendAdjusted' | 'raw' | 'nav' | 'providerQuote'
 
 export interface DailyHistory {
   instrumentId: InstrumentId
   source: string
+  sourceUrl?: string
   currency: string
   priceBasis: PriceBasis
   fetchedAt: string // UTC ISO-8601 timestamp

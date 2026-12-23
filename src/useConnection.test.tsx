@@ -11,7 +11,7 @@ import { toggleMembership, collectionDatabase } from './collections'
 
 const validation = vi.hoisted(() => ({ failures: new Map<string, unknown>(), calls: [] as string[] }))
 vi.mock('./instrumentSearch', () => ({
-  TwelveDataSearch: class {
+  EulerpoolSearch: class {
     onAuthenticationFailure?: () => void
     disconnect = vi.fn()
     constructor(readonly key: string) {}
@@ -107,7 +107,7 @@ test('invalid replacement preserves the previous key; valid replacement disconne
 })
 
 test('retains the saved credential on transient failure and removes it when confirmed revoked', async () => {
-  await replaceCredential(undefined, { id: 'twelve-data', revision: 'fixture-revision', key: 'fixture-saved' })
+  await replaceCredential(undefined, { id: 'eulerpool', revision: 'fixture-revision', key: 'fixture-saved' })
   validation.failures.set('fixture-saved', new MarketDataError('network'))
   const app = await mountConnection()
   await until(() => expect(app.current.error).toMatchObject({ code: 'network' }))
@@ -128,8 +128,8 @@ test('retains the saved credential on transient failure and removes it when conf
 })
 
 test('a stale revision cannot delete or replace another tab’s newer key', async () => {
-  const first = { id: 'twelve-data' as const, revision: 'first', key: 'fixture-first' }
-  const next = { id: 'twelve-data' as const, revision: 'next', key: 'fixture-next' }
+  const first = { id: 'eulerpool' as const, revision: 'first', key: 'fixture-first' }
+  const next = { id: 'eulerpool' as const, revision: 'next', key: 'fixture-next' }
   expect(await replaceCredential(undefined, first)).toBe(true)
   expect(await replaceCredential(first.revision, next)).toBe(true)
   expect(await replaceCredential(first.revision)).toBe(false)

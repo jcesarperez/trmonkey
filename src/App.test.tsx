@@ -2,13 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { App } from './App'
 import { defaultOptions, demoInstruments, visibleInstruments, trends, type Instrument } from './instruments'
-import { distanceFromSma50, movingAverage } from './trendMetrics'
+import { calculateTrend, distanceFromSma50, movingAverage } from './trendMetrics'
 
 test('renders the English list-first shell', () => {
   const markup = renderToStaticMarkup(<App initialLanguage="en" initialTheme="light" demo />)
   expect(markup).toContain('Your trend radar')
   expect(markup).toContain('My instruments')
-  expect(markup).toContain('vs SMA 50')
+  const headers = [...markup.matchAll(/role="columnheader"[^>]*>([^<]+)<\/span>/g)].map(match => match[1])
+  expect(headers).toEqual(['Instrument', 'vs SMA 10', 'vs SMA 50', 'vs SMA 200', 'Trend', 'Signal'])
   expect(markup).toContain('Portfolio · Watchlist')
   expect(markup).toContain('class="difference positive"')
   expect(markup).toContain('class="difference negative"')
@@ -68,6 +69,11 @@ test('calculates the distance from the same 50-session series displayed by the c
   const sma = history.slice(-50).reduce((sum, session) => sum + session.close, 0) / 50
   expect(movingAverage(history, 50).at(-1)).toBeCloseTo(sma)
   expect(distanceFromSma50(history)).toBeCloseTo(100 * (history.at(-1)!.close / sma - 1))
+  const metrics = calculateTrend(history)
+  expect(metrics.difference10).toBeCloseTo(100 * (history.at(-1)!.close / movingAverage(history, 10).at(-1)! - 1))
+  expect(metrics.difference200).toBeCloseTo(100 * (history.at(-1)!.close / movingAverage(history, 200).at(-1)! - 1))
+  expect(calculateTrend(history.slice(-49)).difference10).toBeDefined()
+  expect(calculateTrend(history.slice(-49)).difference200).toBeUndefined()
   expect(distanceFromSma50(history.slice(-49))).toBeUndefined()
   expect(distanceFromSma50([...history.slice(-49), { ...history.at(-1)!, close: 0 }])).toBeUndefined()
 })

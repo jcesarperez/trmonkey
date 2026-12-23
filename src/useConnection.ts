@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { liveQuery } from 'dexie'
 import { CredentialStorageError, readCredential, replaceCredential, type Credential } from './credentials'
-import { TwelveDataSearch } from './instrumentSearch'
+import { EulerpoolSearch } from './instrumentSearch'
 import { MarketDataError } from './marketData'
 
-type Connection = { revision: string; provider?: TwelveDataSearch; error?: unknown }
+type Connection = { revision: string; provider?: EulerpoolSearch; error?: unknown }
 
 export function useConnection() {
   const [stored, setStored] = useState<Credential | null>()
@@ -13,7 +13,7 @@ export function useConnection() {
   const [notice, setNotice] = useState<unknown>()
   const [readAttempt, setReadAttempt] = useState(0)
   const [attempt, setAttempt] = useState(0)
-  const validated = useRef<{ revision: string; provider: TwelveDataSearch } | undefined>(undefined)
+  const validated = useRef<{ revision: string; provider: EulerpoolSearch } | undefined>(undefined)
   const configuring = useRef(false)
   const revision = stored?.revision
 
@@ -35,7 +35,7 @@ export function useConnection() {
     const ready = validated.current?.revision === record.revision ? validated.current.provider : undefined
     if (!ready) validated.current?.provider.disconnect()
     validated.current = undefined
-    const provider = ready ?? new TwelveDataSearch(record.key)
+    const provider = ready ?? new EulerpoolSearch(record.key)
 
     async function invalidate(error: unknown) {
       if (!active) return
@@ -71,8 +71,8 @@ export function useConnection() {
   async function configure(key: string) {
     if (configuring.current) throw new CredentialStorageError()
     configuring.current = true
-    const record: Credential = { id: 'twelve-data', revision: crypto.randomUUID(), key }
-    const provider = new TwelveDataSearch(key)
+    const record: Credential = { id: 'eulerpool', revision: crypto.randomUUID(), key }
+    const provider = new EulerpoolSearch(key)
     try {
       await provider.validate()
       validated.current = { revision: record.revision, provider }

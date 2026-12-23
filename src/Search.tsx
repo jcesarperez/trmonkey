@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { MarketDataError, type InstrumentMetadata } from './marketData'
+import { MarketDataError, minimumSearchLength, isShareClass, type InstrumentMetadata } from './marketData'
 import type { Instrument } from './instruments'
 import type { InstrumentSearch } from './instrumentSearch'
 import type { Messages } from './messages'
@@ -24,7 +24,7 @@ export function Search({ instruments, source, message, onSelect }: {
   const activeResult = results[active]
 
   useEffect(() => {
-    if (!open || normalized.length < 2) return
+    if (!open || normalized.length < minimumSearchLength) return
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       try {
@@ -33,7 +33,7 @@ export function Search({ instruments, source, message, onSelect }: {
       } catch (error) {
         if (!controller.signal.aborted) setResponse({ query: normalized, source, attempt, error })
       }
-    }, 350)
+    }, 600)
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [normalized, open, source, attempt])
 
@@ -69,19 +69,19 @@ export function Search({ instruments, source, message, onSelect }: {
       placeholder={message.searchPlaceholder} value={query} onFocus={() => setOpen(true)}
       onChange={event => { setQuery(event.target.value); setOpen(true); setActive(-1); setResponse(undefined) }} onKeyDown={handleKey} />
     {shown && <div className="search-dropdown">
-      <div id="search-results" role="listbox" aria-label={message.search} aria-busy={normalized.length >= 2 && !current}>
+      <div id="search-results" role="listbox" aria-label={message.search} aria-busy={normalized.length >= minimumSearchLength && !current}>
         {results.map((instrument, index) => {
           const collections = instruments.find(item => item.id === instrument.id)?.collections ?? []
           return <button key={instrument.id} id={'result-' + instrument.id} role="option" tabIndex={-1}
             aria-selected={index === active} className={index === active ? 'active-result' : ''} onMouseDown={event => event.preventDefault()} onClick={() => select(instrument)}>
-            <span className="search-identity"><strong>{instrument.ticker}</strong><span>{instrument.name ?? instrument.ticker}</span></span>
-            <span className="search-meta">{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type], instrument.isin, instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}
+            <span className="search-identity"><strong>{[instrument.ticker, ...(instrument.aliases ?? [])].join(" / ")}</strong><span>{instrument.name ?? instrument.ticker}</span></span>
+            <span className="search-meta">{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic, instrument.source, instrument.currency, instrument.type && message[instrument.type], instrument.isin, instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}
               <span className="membership">{collections.map(collection => message[collection]).join(' · ')}</span></span>
           </button>
         })}
       </div>
-      {(normalized.length < 2 || !current || current.error || results.length === 0) && <div className="no-results" role="status">
-        {normalized.length < 2 ? message.minQuery : !current ? message.loading : current.error ? errorText(current.error, message) : message.noResults}
+      {(normalized.length < minimumSearchLength || !current || current.error || results.length === 0) && <div className="no-results" role="status">
+        {normalized.length < minimumSearchLength ? message.minQuery : !current ? message.loading : current.error ? errorText(current.error, message) : message.noResults}
         {Boolean(current?.error) && <button onClick={() => { setAttempt(value => value + 1); setActive(-1) }}>{message.retry}</button>}
       </div>}
     </div>}

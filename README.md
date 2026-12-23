@@ -31,7 +31,7 @@ The initial trend model uses 10-, 50-, and 200-session simple moving averages (S
 
 Buy, hold, and sell are separate strategy signals calculated from the latest completed close, SMA 50 and SMA 200. See the [strategy specification](docs/strategy.md) for the rules and limitations. Trend and signal calculations are independent of the user interface.
 
-Twelve Data Basic is the selected market data provider for the prototype, using individual API keys and direct browser requests. See the [market data contract and cache strategy](docs/market-data-contract.md) for the initial market coverage, price basis, authentication, cache policy and outstanding public-use licensing questions.
+Eulerpool is the selected market data provider for the personal-use prototype, using individual API keys and direct browser requests. See the [market data contract and cache strategy](docs/market-data-contract.md) for the initial market coverage, price basis, authentication, cache policy and outstanding public-use licensing questions.
 
 ## Languages
 

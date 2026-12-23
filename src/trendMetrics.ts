@@ -10,7 +10,9 @@ export interface TrendMetrics {
   sma10?: number
   sma50?: number
   sma200?: number
+  difference10?: number
   difference?: number
+  difference200?: number
   trend?: Trend
 }
 
@@ -57,12 +59,15 @@ export function calculateTrend(prices: DailyPrice[], missingSessions: string[] =
   const sma10 = averageAt(prices, prices.length - 1, 10, missingSessions)
   const sma50 = averageAt(prices, prices.length - 1, 50, missingSessions)
   const sma200 = averageAt(prices, prices.length - 1, 200, missingSessions)
-  const distance = sma50 === undefined ? undefined : 100 * (latest.close / sma50 - 1)
-  const difference = distance !== undefined && Number.isFinite(distance) ? distance : undefined
+  const distance = (average: number | undefined) => {
+    if (average === undefined) return undefined
+    const result = 100 * (latest.close / average - 1)
+    return Number.isFinite(result) ? result : undefined
+  }
   let trend: Trend | undefined
   if (sma10 !== undefined && sma50 !== undefined && sma200 !== undefined) {
     const score = compare(latest.close, sma10) + compare(sma10, sma50) + compare(sma50, sma200)
     trend = trendByScore[score + 3]
   }
-  return { calculationDate: latest.sessionDate, price: latest.close, sma10, sma50, sma200, difference, trend }
+  return { calculationDate: latest.sessionDate, price: latest.close, sma10, sma50, sma200, difference10: distance(sma10), difference: distance(sma50), difference200: distance(sma200), trend }
 }

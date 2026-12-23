@@ -26,7 +26,7 @@ function applyRange(chart: IChartApi | null, days: number, length: number) {
   else timeScale.setVisibleLogicalRange({ from: length - days, to: length - 1 })
 }
 
-export function PriceChart({ history, missingSessions, metrics, theme, message, language, illustrative, nav }: { history: DailyPrice[]; missingSessions?: string[]; metrics: TrendMetrics; theme: Theme; message: Messages; language: Language; illustrative: boolean; nav?: boolean }) {
+export function PriceChart({ history, missingSessions, metrics, theme, message, language, illustrative, nav, source }: { history: DailyPrice[]; missingSessions?: string[]; metrics: TrendMetrics; theme: Theme; message: Messages; language: Language; illustrative: boolean; nav?: boolean; source?: string }) {
   const container = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const [range, setRange] = useState<number>(252)
@@ -64,7 +64,7 @@ export function PriceChart({ history, missingSessions, metrics, theme, message, 
   }, [range, history, theme, language])
 
   return <section className="chart-section" aria-label={message.chart}>
-    <div className="chart-heading"><h3>{message.chart}</h3><span>{illustrative ? message.demo : 'Twelve Data'}</span></div>
+    <div className="chart-heading"><h3>{message.chart}</h3><span>{illustrative ? message.demo : source ?? 'Eulerpool'}</span></div>
     <div className="chart-ranges" role="group" aria-label={message.chartRange}>
       {ranges.map(option => <button key={option.label} aria-pressed={range === option.days} onClick={() => {
         if (range === option.days) applyRange(chartRef.current, range, history.length)

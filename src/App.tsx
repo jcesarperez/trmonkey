@@ -1,16 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { liveQuery } from 'dexie'
-import { collectionDatabase, toggleMembership, type SavedInstrument } from './collections'
+import { collectionDatabase, restoreSavedMetadata, toggleMembership, type SavedInstrument } from './collections'
 import { applyTheme, saveTheme, type Theme } from './theme'
 import { demoInstruments, defaultOptions, visibleInstruments, trends, signals, type Instrument, type Collection, type ListOptions, type Sort } from './instruments'
 import { messages, type Language, type Messages } from './messages'
 import { PriceChart } from './PriceChart'
 import { Search, errorText } from './Search'
 import { KeyForm, Preferences, RemoveKey } from './CredentialControls'
-import { fixtureListings, fixtureSearch, TwelveDataSearch } from './instrumentSearch'
-import type { DailyHistory, InstrumentMetadata } from './marketData'
-import { listingIdentity } from './marketData'
-import { eligibleHistoryDate } from './history'
+import { fixtureListings, fixtureSearch, EulerpoolSearch } from './instrumentSearch'
+import type { InstrumentMetadata } from './marketData'
+import { listingIdentity, isShareClass } from './marketData'
+import { useHistoryQueue } from './useHistoryQueue'
 import { calculateTrend } from './trendMetrics'
 import { calculateSignal } from './strategy'
 
@@ -37,7 +37,7 @@ function Missing({ message }: { message: Messages }) {
 function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onConfigure, onRemove, onSetup, onClear }: {
   message: Messages; theme: Theme; language: Language
   onTheme: (theme: Theme) => void; onLanguage: (language: Language) => void
-  provider: TwelveDataSearch | null; onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void; onClear: () => void
+  provider: EulerpoolSearch | null; onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void; onClear: () => void
 }) {
   const menu = useRef<HTMLDetailsElement>(null)
   const [changing, setChanging] = useState(false)
@@ -62,7 +62,7 @@ function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onC
     <div className="user-popover">
       <Preferences message={message} theme={theme} language={language} onTheme={onTheme} onLanguage={onLanguage} />
       <div className="provider-settings">
-        <strong>{message.provider} / {provider ? message.connected : message.fixture}</strong>
+        <strong>{provider ? `${message.provider} / ${message.connected}` : message.fixture}</strong>
         {provider ? <>
           {changing && onConfigure ? <KeyForm message={message} onConfigure={onConfigure} onCancel={() => setChanging(false)} /> : onConfigure && <button className="reset-button" onClick={() => setChanging(true)}>{message.changeKey}</button>}
           {onRemove && !changing && <RemoveKey message={message} onRemove={onRemove} />}
@@ -118,12 +118,13 @@ function FilterMenu({ options, onChange, message }: { options: ListOptions; onCh
   </details>
 }
 
-function InstrumentList({ instruments, selected, options, onOptions, onSelect, message, language, demo, loading, error, onRetry, onDiscover }: {
+function InstrumentList({ instruments, selected, options, onOptions, onSelect, message, language, demo, loading, historyLoading, error, onRetry, onDiscover }: {
   instruments: Instrument[]; selected: string | null; options: ListOptions; onOptions: (options: ListOptions) => void
   onSelect: (ticker: string, origin: HTMLButtonElement) => void; message: Messages; language: Language; demo: boolean
-  loading: boolean; error: boolean; onRetry: () => void; onDiscover: () => void
+  loading: boolean; historyLoading: boolean; error: boolean; onRetry: () => void; onDiscover: () => void
 }) {
   const rows = visibleInstruments(instruments, options, language)
+  const periods = [10, 50, 200] as const
   const saved = instruments.some(instrument => instrument.collections.length)
   const smaNumber = new Intl.NumberFormat(language, { maximumFractionDigits: 2, minimumFractionDigits: 2 })
   const number = new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -135,24 +136,32 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
     <div className="list-scroll">
       <div className="instrument-table" role="table" aria-label={message.myInstruments}>
         <div className="table-heading instrument-grid" role="row">
-          <span role="columnheader">{message.instrument}</span><span role="columnheader">{message.difference}</span>
-          <span role="columnheader">{message.trend}</span><span role="columnheader">{message.signal}</span>
+          <span role="columnheader" className="identity-column">{message.instrument}</span>
+          {periods.map(period => <span role="columnheader" className={`sma-column sma-${period}`} key={period}>vs SMA {period}</span>)}
+          <span role="columnheader" className="trend-column">{message.trend}</span><span role="columnheader" className="signal-column">{message.signal}</span>
         </div>
         {rows.map(instrument => <div role="row" className={'instrument-row instrument-grid' + (selected === instrument.id ? ' selected-row' : '')} key={instrument.id}>
-          <div role="cell"><button className="instrument-select" aria-pressed={selected === instrument.id}
+          <div role="cell" className="identity-column"><button className="instrument-select" aria-pressed={selected === instrument.id}
             onClick={event => onSelect(instrument.id, event.currentTarget)}>
             <strong>{instrument.ticker}</strong>{instrument.name && <span className="instrument-name">{instrument.name}</span>}
-            <span className="instrument-meta">{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}</span>
+            <span className="instrument-meta">{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic, instrument.source, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}</span>
+            {isShareClass(instrument.id) && instrument.price !== undefined && <span className="instrument-meta">{smaNumber.format(instrument.price)} {instrument.currency} · {instrument.calculationDate}</span>}
             <Membership instrument={instrument} message={message} />
           </button></div>
-          <span role="cell" className={'difference' + ((instrument.difference ?? 0) > 0 ? ' positive' : (instrument.difference ?? 0) < 0 ? ' negative' : '')}>{instrument.difference === undefined ? <Missing message={message} /> : number.format(instrument.difference / 100)}</span>
-          <div role="cell" className="list-trend" title={instrument.calculationDate && ([10, 50, 200] as const).map(period => {
+          {periods.map(period => {
+            const difference = period === 10 ? instrument.difference10 : period === 50 ? instrument.difference : instrument.difference200
+            return <span role="cell" className={`sma-column sma-${period}`} key={period}>
+              <span className={'difference' + ((difference ?? 0) > 0 ? ' positive' : (difference ?? 0) < 0 ? ' negative' : '')}>{difference === undefined ? <Missing message={message} /> : number.format(difference / 100)}</span>
+            </span>
+          })}
+          <div role="cell" className="list-trend trend-column" title={instrument.calculationDate && ([10, 50, 200] as const).map(period => {
             const value = instrument[`sma${period}`]
             return `SMA ${period}: ${value === undefined ? message.missingData : smaNumber.format(value)}`
-          }).join(" / ")}><TrendLabel instrument={instrument} message={message} />{instrument.calculationDate && <small>{instrument.calculationDate}</small>}</div>
-          <span role="cell"><SignalLabel instrument={instrument} message={message} /></span>
+          }).join(" / ")}><TrendLabel instrument={instrument} message={message} />{instrument.calculationDate && <small>{instrument.calculationDate}{instrument.stale && <span className="stale-date"> · {message.delayed}</span>}</small>}</div>
+          <span role="cell" className="signal-column"><SignalLabel instrument={instrument} message={message} /></span>
         </div>)}
       </div>
+      {historyLoading && <p className="no-results" role="status">{message.historyLoading}</p>}
       {loading ? <p className="empty-state" role="status">{message.listLoading}</p> : error ? <div className="empty-state" role="alert"><p>{message.listError}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : rows.length === 0 && <div className="empty-state"><h3>{saved ? message.filteredEmpty : message.empty}</h3>
         {saved ? <button className="reset-button" onClick={() => onOptions(defaultOptions)}>{message.reset}</button> : <><p>{message.emptyHint}</p><button className="reset-button" onClick={onDiscover}>{message.search}</button></>}
       </div>}
@@ -180,7 +189,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
     </div>
     <div className="detail-content">
       <section className="instrument-summary">
-        <div className="summary-identity"><div><h2>{instrument.ticker}</h2><p>{instrument.name}</p><small>{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type], instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}</small></div>
+        <div className="summary-identity"><div><h2>{[instrument.ticker, ...(instrument.aliases ?? [])].join(" / ")}</h2><p>{instrument.name}</p><small>{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic, instrument.source, instrument.currency, instrument.type && message[instrument.type], isShareClass(instrument.id) && instrument.isin, instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}</small></div>
           <div className="quote">{quote}{change !== undefined && <small className={change >= 0 ? 'positive' : 'negative'}>{new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', maximumFractionDigits: 2 }).format(change)} {message.dailyChange}</small>}{instrument.history?.at(-1) && <small>{instrument.history.at(-1)?.sessionDate}</small>}</div></div>
         <div className="summary-bottom">
           <div className="summary-status"><div><small>{message.trend}</small><TrendLabel instrument={instrument} message={message} /></div>
@@ -197,9 +206,9 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
         </div>
         {saveError && <p role="alert">{message.saveError}</p>}
       </section>
-      {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : error ? <div role="alert" className="no-results"><p>{errorText(error, message)}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : instrument.history ? <>
-        <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} nav={instrument.priceBasis === 'nav'} />
-        {!illustrative && <p className="signal-rules">{stale && message.staleHistory + ' '}{instrument.priceBasis === 'nav' ? message.navCoverage : message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory}</p>}
+      {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : error ? <div role="alert" className="no-results"><p>{isShareClass(instrument.id) && error instanceof Error && error.message === 'unavailable' ? message.navUnavailable : errorText(error, message)}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : instrument.history ? <>
+        <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} source={instrument.source} nav={instrument.priceBasis === 'nav'} />
+        {!illustrative && <p className="signal-rules">{stale && (isShareClass(instrument.id) ? message.staleNav : message.staleHistory) + ' '}{instrument.priceBasis === 'nav' ? message.navCoverage : instrument.priceBasis === 'providerQuote' ? message.quoteCoverage : message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory} {instrument.sourceUrl && <a href={instrument.sourceUrl} target="_blank" rel="noopener noreferrer">{message.originalSource}</a>}</p>}
       </> : <p className="no-results">{message.noHistory}</p>}
       <p className="signal-rules">{instrument.strategy?.sessionDate && `${instrument.strategy.sessionDate} · `}{message[instrument.strategy?.rule ?? "signalPending"]}</p>
     </div>
@@ -207,7 +216,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
 }
 
 export function App({ initialLanguage, initialTheme, demo = false, demoMode = false, initialProvider: provider = null, onConfigure, onRemove, onSetup, onLanguageChange, onThemeChange }: {
-  initialLanguage: Language; initialTheme: Theme; demo?: boolean; demoMode?: boolean; initialProvider?: TwelveDataSearch | null
+  initialLanguage: Language; initialTheme: Theme; demo?: boolean; demoMode?: boolean; initialProvider?: EulerpoolSearch | null
   onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void
   onLanguageChange?: (language: Language) => void; onThemeChange?: (theme: Theme) => void
 }) {
@@ -219,9 +228,6 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
   const [listAttempt, setListAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(false)
-  const [histories, setHistories] = useState<Record<string, DailyHistory>>({})
-  const [historyAttempt, setHistoryAttempt] = useState(0)
-  const [historyResponse, setHistoryResponse] = useState<{ id: string; attempt: number; error?: unknown }>()
   const [searchVersion, setSearchVersion] = useState(0)
   const [options, setOptions] = useState(defaultOptions)
   const [selected, setSelected] = useState<string | null>(null)
@@ -231,39 +237,35 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
   const backRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef(false)
+  const metadataAttempts = useRef(new Set<string>())
   const message = messages[language]
+  const savedIds = useMemo(() => saved.map(item => item.id), [saved])
+  const queue = useHistoryQueue(provider, savedIds, selected, searchVersion)
+  const results = queue.results
   const baseInstruments = demo ? discovered : [
-    ...saved.map(item => ({
-      ...(listingIdentity(item.id).type ? listingIdentity(item.id) : undefined),
-      ...(!provider ? (demoMode ? demoInstruments : fixtureListings).find(instrument => instrument.id === item.id) : undefined),
-      ...discovered.find(instrument => instrument.id === item.id),
-      ...item,
-    })),
+    ...saved.map(item => {
+      const reference = fixtureListings.find(instrument => instrument.id === item.id)
+      const instrument = {
+        ...(!isShareClass(item.id) && listingIdentity(item.id).type ? listingIdentity(item.id) : undefined),
+        ...(!provider ? (demoMode ? demoInstruments : fixtureListings).find(example => example.id === item.id) : undefined),
+        ...discovered.find(example => example.id === item.id),
+        ...item,
+        source: item.source === 'Eulerpool' ? item.source : undefined,
+      }
+      return { ...instrument, name: instrument.name ?? reference?.name, exchange: instrument.exchange ?? reference?.exchange,
+        currency: instrument.currency ?? reference?.currency, type: instrument.type ?? reference?.type }
+    }),
     ...discovered.filter(item => !saved.some(instrument => instrument.id === item.id)),
   ]
   const instruments = baseInstruments.map(instrument => {
-    const history = histories[instrument.id]
+    const history = results[instrument.id]?.history
     if (!history) return instrument
     const metrics = calculateTrend(history.prices, history.missingSessions)
-    return { ...instrument, currency: history.currency, priceBasis: history.priceBasis, history: history.prices, missingSessions: history.missingSessions, ...metrics, strategy: calculateSignal(metrics) }
+    return { ...instrument, currency: history.currency, source: history.source, sourceUrl: history.sourceUrl, priceBasis: history.priceBasis, stale: history.stale, history: history.prices, missingSessions: history.missingSessions, ...metrics, strategy: calculateSignal(metrics) }
   })
   const detail = instruments.find(instrument => instrument.id === detailTicker)
-  const currentResponse = historyResponse?.id === selected && historyResponse.attempt === historyAttempt ? historyResponse : undefined
-
-  useEffect(() => {
-    if (!selected || !provider) return
-    const controller = new AbortController()
-    provider.dailyHistory({ instrumentId: selected, sessions: 500, throughSessionDate: eligibleHistoryDate(new Date(), selected) }, controller.signal).then(history => {
-      if (controller.signal.aborted) return
-      setHistories(current => ({ ...current, [selected]: history }))
-      setHistoryResponse({ id: selected, attempt: historyAttempt })
-    }, error => {
-      if (controller.signal.aborted) return
-      setHistories(current => { const next = { ...current }; delete next[selected]; return next })
-      setHistoryResponse({ id: selected, attempt: historyAttempt, error })
-    })
-    return () => controller.abort()
-  }, [selected, provider, historyAttempt])
+  const currentResponse = selected ? results[selected] : undefined
+  function retrySelected() { if (selected) queue.retry(selected) }
 
   useEffect(() => {
     if (demo) return
@@ -274,6 +276,31 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
     })
     return () => subscription.unsubscribe()
   }, [demo, listAttempt])
+
+  useEffect(() => { metadataAttempts.current.clear() }, [provider])
+  useEffect(() => {
+    if (demo || listStatus !== 'ready') return
+    const controller = new AbortController()
+    const attempted = metadataAttempts.current
+    async function restoreNames() {
+      const references: InstrumentMetadata[] = []
+      for (const item of saved.filter(item => !item.name)) {
+        const known = fixtureListings.find(reference => reference.id === item.id)
+        if (known?.name) { references.push(known); continue }
+        if (!provider || attempted.has(item.id)) continue
+        attempted.add(item.id)
+        try {
+          const reference = await provider.resolveInstrument(item.id, controller.signal)
+          if (reference?.name) references.push(reference)
+        } catch {
+          if (controller.signal.aborted) { attempted.delete(item.id); return }
+        }
+      }
+      if (!controller.signal.aborted && references.length) await restoreSavedMetadata(references)
+    }
+    void restoreNames().catch(() => { /* Keep saved membership available if metadata storage fails. */ })
+    return () => controller.abort()
+  }, [demo, listStatus, provider, saved])
 
   useEffect(() => { document.documentElement.lang = language }, [language])
   useEffect(() => { applyTheme(theme) }, [theme])
@@ -302,7 +329,6 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
     origin.current = button ?? null
     setSelected(ticker)
     setDetailTicker(ticker)
-    setHistoryAttempt(value => value + 1)
   }
 
   function selectResult(metadata: InstrumentMetadata) {
@@ -317,8 +343,6 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
 
   function clearProviderData(connected = Boolean(provider)) {
     provider?.clear()
-    setHistories({})
-    setHistoryResponse(undefined)
     setSearchVersion(value => value + 1)
     setInstruments(current => current.flatMap(item => {
       const fixture = demo ? demoInstruments.find(example => example.id === item.id) : undefined
@@ -372,11 +396,11 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
     <div className={'workspace' + (selected ? ' has-detail' : '') + (expanded ? ' expanded' : '')}>
       <section className="panel list-panel" aria-label={message.myInstruments}>
         <InstrumentList instruments={instruments} selected={detailTicker} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} demo={(demo || demoMode) && !provider}
-          loading={!demo && listStatus === 'loading'} error={!demo && listStatus === 'error'} onRetry={() => setListAttempt(value => value + 1)} onDiscover={() => searchRef.current?.querySelector('input')?.focus()} />
+          historyLoading={queue.loading} loading={!demo && listStatus === 'loading'} error={!demo && listStatus === 'error'} onRetry={() => setListAttempt(value => value + 1)} onDiscover={() => searchRef.current?.querySelector('input')?.focus()} />
       </section>
       <section className="panel detail-panel" inert={!selected} aria-hidden={!selected}>
         {detail && <InstrumentDetail key={detail.id} instrument={detail} message={message} language={language} theme={theme} expanded={expanded}
-          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error} onRetry={() => setHistoryAttempt(value => value + 1)} illustrative={(demo || demoMode) && !provider} stale={Boolean(histories[detail.id]?.stale)}
+          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error} onRetry={retrySelected} illustrative={(demo || demoMode) && !provider} stale={Boolean(results[detail.id]?.history?.stale)}
           onExpand={() => setExpanded(value => !value)} onClose={close} onCollection={toggleCollection} backRef={backRef} saving={saving || (!demo && listStatus !== 'ready')} saveError={saveError} />}
       </section>
     </div>

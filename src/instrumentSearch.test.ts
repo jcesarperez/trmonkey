@@ -2,15 +2,13 @@ import { expect, test } from 'vitest'
 import { fixtureSearch, normalizeListings } from './instrumentSearch'
 import { visibleInstruments, defaultOptions } from './instruments'
 
-test('normalizes and deduplicates listings by MIC and ticker while excluding unsupported markets', () => {
-  const apple = { symbol: 'aapl', mic_code: 'XNGS', country: 'United States', currency: 'USD', instrument_type: 'Common Stock' }
-  const results = normalizeListings([apple, apple, { ...apple, mic_code: 'XNYS' },
-    { ...apple, mic_code: 'IEXG' }, { ...apple, currency: 'EUR' }, { ...apple, instrument_type: 'Preferred Stock' },
-    { symbol: 'SPY', mic_code: 'ARCX', instrument_type: 'ETF' }, { symbol: 'UNKNOWN' }])
-  expect(results.map(item => item.id)).toEqual(['XNGS:AAPL', 'XNYS:AAPL', 'ARCX:SPY'])
-  expect(results[2]).toMatchObject({ ticker: 'SPY', type: 'etf' })
-  expect(results[2].name).toBeUndefined()
-  expect(visibleInstruments([{ ...results[2], collections: ['watchlist'] }], defaultOptions)).toHaveLength(1)
+test('normalizes Eulerpool listing records and preserves separately quoted listings', () => {
+  const apple = { code: 'AAPL', exchange: 'US', venue: 'NASDAQ', currency: 'USD', type: 'Common Stock' }
+  const xnas = { code: 'XNAS', exchange: 'XETRA', venue: 'XETRA', currency: 'EUR', type: 'ETF', isin: 'IE00BMFKG444' }
+  const results = normalizeListings([apple, apple, { ...apple, delisted: true }, xnas, { ...xnas, exchange: 'LSE', currency: 'USD' }, { ...xnas, type: 'BOND' }, { ...xnas, currency: null }])
+  expect(results.map(item => item.id)).toEqual(['XNGS:AAPL', 'XETR:XNAS:etf:EUR', 'XLON:XNAS:etf:USD'])
+  expect(results[1]).toMatchObject({ isin: 'IE00BMFKG444', source: 'Eulerpool', currency: 'EUR' })
+  expect(visibleInstruments([{ ...results[1], collections: ['watchlist'] }], defaultOptions)).toHaveLength(1)
 })
 
 test('fixture searches names and identifiers without exposing illustrative analytics', async () => {
@@ -21,12 +19,9 @@ test('fixture searches names and identifiers without exposing illustrative analy
   expect(await fixtureSearch.search('ie00b53szb19')).toMatchObject([{ id: 'XAMS:CNDX:etf:EUR' }])
 })
 
-
-test('distinguishes UCITS listings, share classes and NAV instruments without changing US IDs', () => {
-  const etf = { symbol: 'CNDX', instrument_name: 'iShares Nasdaq 100 UCITS ETF', instrument_type: 'ETF', mic_code: 'XLON', currency: 'USD', isin: 'IE00B53SZB19', access: { plan: 'Grow' } }
-  const fund = { symbol: '0P0001CLDK', instrument_type: 'Mutual Fund', mic_code: 'XFRA', currency: 'EUR' }
-  const listings = normalizeListings([etf, etf, { ...etf, mic_code: 'XAMS', currency: 'EUR' }, { ...etf, symbol: 'CNX1', currency: 'GBp' }, fund, { ...fund, currency: undefined }, { ...fund, instrument_type: 'Bond' }])
-  expect(listings.map(item => item.id)).toEqual(['XLON:CNDX:etf:USD', 'XAMS:CNDX:etf:EUR', 'XLON:CNX1:etf:GBX', 'XFRA:0P0001CLDK:mutualFund:EUR'])
-  expect(listings[0]).toMatchObject({ isin: 'IE00B53SZB19', requiredPlan: 'Grow' })
-  expect(listings[3].type).toBe('mutualFund')
+test('deduplicates a traditional fund by ISIN and currency without reusing listing price identity', () => {
+  const fund = { code: 'FUND1', exchange: 'EUFUND', currency: 'EUR', type: 'FUND', isin: 'IE00BYX5NX33' }
+  const results = normalizeListings([fund, { ...fund, code: 'OTHER' }, { ...fund, currency: 'USD' }, { ...fund, isin: null }])
+  expect(results.map(item => item.id)).toEqual(['NAV:IE00BYX5NX33:EUR', 'NAV:IE00BYX5NX33:USD'])
+  expect(results[0].type).toBe('mutualFund')
 })

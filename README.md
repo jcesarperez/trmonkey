@@ -27,7 +27,7 @@ React · TypeScript · Vite · Tailwind CSS · vite-plugin-pwa · Lightweight Ch
 
 ## Trend analysis and signals
 
-The initial trend model will use 10-, 50-, and 200-session simple moving averages (SMAs) and five trend levels: strongly bullish, bullish, neutral, bearish, and strongly bearish. The rules for classifying those levels still need to be specified.
+The initial trend model uses 10-, 50-, and 200-session simple moving averages (SMAs) and five trend levels: strongly bullish, bullish, neutral, bearish, and strongly bearish. See the [SMA trend specification](docs/sma-trend.md) for calculation and classification rules.
 
 Buy, hold, and sell are separate strategy signals. Their decision rules remain to be defined before implementation. Trend and signal calculations will be independent of the user interface.
 

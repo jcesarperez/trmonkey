@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { App } from './App'
-import { defaultOptions, demoInstruments, visibleInstruments } from './instruments'
+import { defaultOptions, demoInstruments, visibleInstruments, trends, type Instrument } from './instruments'
 import { distanceFromSma50, movingAverage } from './trendMetrics'
 
 test('renders the English list-first shell', () => {
@@ -42,6 +42,7 @@ test('renders the selected theme and translated options', () => {
 test('filters and sorts the unified illustrative list without duplicating instruments', () => {
   const all = visibleInstruments(demoInstruments, defaultOptions)
   expect(all.length).toBeGreaterThanOrEqual(20)
+  expect(new Set(all.map(instrument => instrument.trend))).toEqual(new Set(trends))
   expect(all.filter(instrument => instrument.ticker === 'NVDA')).toHaveLength(1)
   const filtered = visibleInstruments(demoInstruments, { ...defaultOptions, collections: ['portfolio'], sort: 'difference' })
   expect(filtered.every(instrument => instrument.collections.includes('portfolio'))).toBe(true)
@@ -49,7 +50,7 @@ test('filters and sorts the unified illustrative list without duplicating instru
 })
 
 test('sorts distance and trend both ways, leaving missing values last', () => {
-  const missing = { id: 'XNYS:NEW', ticker: 'NEW', mic: 'XNYS', collections: ['portfolio' as const] }
+  const missing: Instrument = { id: 'XNYS:NEW', ticker: 'NEW', mic: 'XNYS', collections: ['portfolio' as const] }
   const instruments = [...demoInstruments, missing]
   const ascending = visibleInstruments(instruments, { ...defaultOptions, sort: 'difference', direction: 'asc' })
   expect(ascending[0].ticker).toBe('AMD')
@@ -57,7 +58,8 @@ test('sorts distance and trend both ways, leaving missing values last', () => {
   const descending = visibleInstruments(instruments, { ...defaultOptions, sort: 'trend' })
   expect(descending[0].ticker).toBe('NVDA')
   const reversed = visibleInstruments(instruments, { ...defaultOptions, sort: 'trend', direction: 'asc' })
-  expect(reversed[0].ticker).toBe('AMD')
+  expect(reversed[0].trend).toBe('strongBearish')
+  expect(reversed.at(-1)?.id).toBe(missing.id)
   expect(visibleInstruments(instruments, { ...defaultOptions, unknownTrend: false })).not.toContain(missing)
 })
 

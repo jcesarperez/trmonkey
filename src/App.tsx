@@ -9,7 +9,7 @@ import { Search, errorText } from './Search'
 import { fixtureListings, fixtureSearch, TwelveDataSearch } from './instrumentSearch'
 import type { DailyHistory, InstrumentMetadata } from './marketData'
 import { eligibleHistoryDate } from './history'
-import { distanceFromSma50 } from './trendMetrics'
+import { calculateTrend } from './trendMetrics'
 
 export type { Language } from './messages'
 
@@ -18,8 +18,8 @@ function Membership({ instrument, message }: { instrument: Instrument; message: 
 }
 
 function TrendLabel({ instrument, message }: { instrument: Instrument; message: Messages }) {
-  if (!instrument.trend) return <Missing message={message} />
-  return <span className="trend-label"><i className={'trend-dot ' + instrument.trend} />{message[instrument.trend]}</span>
+  if (!instrument.trend) return <span className="trend-label">{message.missingData}</span>
+  return <span className="trend-label" title={instrument.calculationDate}><i className={'trend-dot ' + instrument.trend} />{message[instrument.trend]}</span>
 }
 
 function Missing({ message }: { message: Messages }) {
@@ -142,6 +142,7 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
 }) {
   const rows = visibleInstruments(instruments, options, language)
   const saved = instruments.some(instrument => instrument.collections.length)
+  const smaNumber = new Intl.NumberFormat(language, { maximumFractionDigits: 2, minimumFractionDigits: 2 })
   const number = new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', minimumFractionDigits: 1, maximumFractionDigits: 1 })
   return <>
     <div className="panel-heading">
@@ -161,7 +162,10 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
             <Membership instrument={instrument} message={message} />
           </button></div>
           <span role="cell" className={'difference' + ((instrument.difference ?? 0) > 0 ? ' positive' : (instrument.difference ?? 0) < 0 ? ' negative' : '')}>{instrument.difference === undefined ? <Missing message={message} /> : number.format(instrument.difference / 100)}</span>
-          <span role="cell"><TrendLabel instrument={instrument} message={message} /></span>
+          <div role="cell" className="list-trend" title={instrument.calculationDate && ([10, 50, 200] as const).map(period => {
+            const value = instrument[`sma${period}`]
+            return `SMA ${period}: ${value === undefined ? message.missingData : smaNumber.format(value)}`
+          }).join(" / ")}><TrendLabel instrument={instrument} message={message} />{instrument.calculationDate && <small>{instrument.calculationDate}</small>}</div>
           <span role="cell"><span className="signal-label">{instrument.signal ? message[instrument.signal] : <Missing message={message} />}</span></span>
         </div>)}
       </div>
@@ -210,7 +214,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
         {saveError && <p role="alert">{message.saveError}</p>}
       </section>
       {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : error ? <div role="alert" className="no-results"><p>{errorText(error, message)}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : instrument.history ? <>
-        <PriceChart history={instrument.history} theme={theme} message={message} language={language} illustrative={illustrative} />
+        <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} />
         {!illustrative && <p className="signal-rules">{stale && message.staleHistory + ' '}{message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory}</p>}
       </> : <p className="no-results">{message.noHistory}</p>}
       <p className="signal-rules">{message.rules}</p>
@@ -251,7 +255,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
   ]
   const instruments = baseInstruments.map(instrument => {
     const history = histories[instrument.id]
-    return history ? { ...instrument, currency: history.currency, price: history.prices.at(-1)?.close, history: history.prices, difference: distanceFromSma50(history.prices) } : instrument
+    return history ? { ...instrument, currency: history.currency, history: history.prices, missingSessions: history.missingSessions, ...calculateTrend(history.prices, history.missingSessions) } : instrument
   })
   const detail = instruments.find(instrument => instrument.id === detailTicker)
   const currentResponse = historyResponse?.id === selected && historyResponse.attempt === historyAttempt ? historyResponse : undefined

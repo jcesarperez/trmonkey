@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { ColorType, createChart, LineSeries, type IChartApi, type Time } from 'lightweight-charts'
 import type { DailyPrice } from './marketData'
-import { movingAverage } from './trendMetrics'
+import { movingAverage, type TrendMetrics } from './trendMetrics'
 import type { Language, Messages } from './messages'
 import type { Theme } from './theme'
 
 const averages = [
-  { title: 'SMA 10', color: '#d8a44b', sessions: 10 },
-  { title: 'SMA 50', color: '#62a9db', sessions: 50 },
-  { title: 'SMA 200', color: '#a18cdd', sessions: 200 },
-]
+  { title: 'SMA 10', color: '#d8a44b', sessions: 10, metric: 'sma10' },
+  { title: 'SMA 50', color: '#62a9db', sessions: 50, metric: 'sma50' },
+  { title: 'SMA 200', color: '#a18cdd', sessions: 200, metric: 'sma200' },
+] as const
 
 const ranges = [
   { label: 'range10', days: 10 },
@@ -26,10 +26,11 @@ function applyRange(chart: IChartApi | null, days: number, length: number) {
   else timeScale.setVisibleLogicalRange({ from: length - days, to: length - 1 })
 }
 
-export function PriceChart({ history, theme, message, language, illustrative }: { history: DailyPrice[]; theme: Theme; message: Messages; language: Language; illustrative: boolean }) {
+export function PriceChart({ history, missingSessions, metrics, theme, message, language, illustrative }: { history: DailyPrice[]; missingSessions?: string[]; metrics: TrendMetrics; theme: Theme; message: Messages; language: Language; illustrative: boolean }) {
   const container = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const [range, setRange] = useState<number>(252)
+  const number = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   useEffect(() => {
     if (!container.current) return
     const dark = theme === 'dark'
@@ -49,14 +50,14 @@ export function PriceChart({ history, theme, message, language, illustrative }: 
     price.setData(history.map(point => ({ time: point.sessionDate as Time, value: point.close })))
     for (const average of averages) {
       const series = chart.addSeries(LineSeries, { color: average.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-      series.setData(movingAverage(history, average.sessions).flatMap((value, index) => value === undefined ? [] : [{ time: history[index].sessionDate as Time, value }]))
+      series.setData(movingAverage(history, average.sessions, missingSessions).map((value, index) => value === undefined ? { time: history[index].sessionDate as Time } : { time: history[index].sessionDate as Time, value }))
     }
     chartRef.current = chart
     return () => {
       chartRef.current = null
       chart.remove()
     }
-  }, [history, theme, language])
+  }, [history, missingSessions, theme, language])
 
   useEffect(() => {
     applyRange(chartRef.current, range, history.length)
@@ -75,7 +76,7 @@ export function PriceChart({ history, theme, message, language, illustrative }: 
     <div ref={container} className="price-chart" />
     <div className="chart-legend">
       <span><i className="price-key" />{message.price}</span>
-      {averages.map(average => <span key={average.title}><i style={{ backgroundColor: average.color }} />{average.title}</span>)}
+      {averages.map(average => <span key={average.title}><i style={{ backgroundColor: average.color }} />{average.title} {metrics[average.metric] === undefined ? <span aria-label={message.missingData}>—</span> : number.format(metrics[average.metric]!)}</span>)}
     </div>
   </section>
 }

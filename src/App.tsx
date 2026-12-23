@@ -7,7 +7,9 @@ import { messages, type Language, type Messages } from './messages'
 import { PriceChart } from './PriceChart'
 import { Search, errorText } from './Search'
 import { fixtureListings, fixtureSearch, TwelveDataSearch } from './instrumentSearch'
-import type { InstrumentMetadata } from './marketData'
+import type { DailyHistory, InstrumentMetadata } from './marketData'
+import { eligibleHistoryDate } from './history'
+import { distanceFromSma50 } from './trendMetrics'
 
 export type { Language } from './messages'
 
@@ -170,13 +172,16 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
   </>
 }
 
-function InstrumentDetail({ instrument, message, theme, language, expanded, onExpand, onClose, onCollection, backRef, saving, saveError }: {
+function InstrumentDetail({ instrument, message, theme, language, expanded, onExpand, onClose, onCollection, backRef, saving, saveError, loading, error, onRetry, illustrative, stale }: {
   instrument: Instrument; message: Messages; theme: Theme; language: Language; expanded: boolean
   onExpand: () => void; onClose: () => void; onCollection: (collection: Collection) => void
   backRef: React.RefObject<HTMLButtonElement | null>
   saving: boolean; saveError: boolean
+  loading: boolean; error?: unknown; onRetry: () => void; illustrative: boolean; stale: boolean
 }) {
   const quote = instrument.price !== undefined && instrument.currency ? new Intl.NumberFormat(language, { style: 'currency', currency: instrument.currency }).format(instrument.price) : '—'
+  const previous = instrument.history?.at(-2)?.close
+  const change = previous && instrument.price !== undefined ? instrument.price / previous - 1 : undefined
   return <>
     <div className="detail-navigation">
       <button ref={backRef} className="back-button" onClick={onClose}><span aria-hidden="true">←</span> {message.back}</button>
@@ -188,7 +193,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
     <div className="detail-content">
       <section className="instrument-summary">
         <div className="summary-identity"><div><h2>{instrument.ticker}</h2><p>{instrument.name}</p><small>{[instrument.exchange ?? instrument.mic, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}</small></div>
-          <div className="quote">{quote}</div></div>
+          <div className="quote">{quote}{change !== undefined && <small className={change >= 0 ? 'positive' : 'negative'}>{new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', maximumFractionDigits: 2 }).format(change)} {message.dailyChange}</small>}{instrument.history?.at(-1) && <small>{instrument.history.at(-1)?.sessionDate}</small>}</div></div>
         <div className="summary-bottom">
           <div className="summary-status"><div><small>{message.trend}</small><TrendLabel instrument={instrument} message={message} /></div>
             <div><small>{message.signal}</small><span className="signal-label">{instrument.signal ? message[instrument.signal] : <Missing message={message} />}</span></div></div>
@@ -197,20 +202,23 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
               const included = instrument.collections.includes(collection)
               return <button key={collection} disabled={saving} aria-pressed={included} aria-label={(included ? message.remove : message.add) + ' ' + message[collection]}
                 className={included ? 'collection-button included' : 'collection-button'} onClick={() => onCollection(collection)}>
-                <span aria-hidden="true">{included ? '✓' : '+'}</span> {message[collection]}
+                <span aria-hidden="true">{included ? '−' : '+'}</span> {included ? message.remove : message.add} {message[collection]}
               </button>
             })}
           </div>
         </div>
         {saveError && <p role="alert">{message.saveError}</p>}
       </section>
-      {instrument.history ? <PriceChart history={instrument.history} theme={theme} message={message} language={language} /> : <p className="no-results">{message.noHistory}</p>}
+      {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : error ? <div role="alert" className="no-results"><p>{errorText(error, message)}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : instrument.history ? <>
+        <PriceChart history={instrument.history} theme={theme} message={message} language={language} illustrative={illustrative} />
+        {!illustrative && <p className="signal-rules">{stale && message.staleHistory + ' '}{message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory}</p>}
+      </> : <p className="no-results">{message.noHistory}</p>}
       <p className="signal-rules">{message.rules}</p>
     </div>
   </>
 }
 
-export function App({ initialLanguage, initialTheme, demo = false }: { initialLanguage: Language; initialTheme: Theme; demo?: boolean }) {
+export function App({ initialLanguage, initialTheme, demo = false, initialProvider = null }: { initialLanguage: Language; initialTheme: Theme; demo?: boolean; initialProvider?: TwelveDataSearch | null }) {
   const [language, setLanguage] = useState(initialLanguage)
   const [theme, setTheme] = useState(initialTheme)
   const [discovered, setInstruments] = useState<Instrument[]>(demo ? demoInstruments : [])
@@ -219,7 +227,10 @@ export function App({ initialLanguage, initialTheme, demo = false }: { initialLa
   const [listAttempt, setListAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(false)
-  const [provider, setProvider] = useState<TwelveDataSearch | null>(null)
+  const [provider, setProvider] = useState<TwelveDataSearch | null>(initialProvider)
+  const [histories, setHistories] = useState<Record<string, DailyHistory>>({})
+  const [historyAttempt, setHistoryAttempt] = useState(0)
+  const [historyResponse, setHistoryResponse] = useState<{ id: string; attempt: number; error?: unknown }>()
   const [searchVersion, setSearchVersion] = useState(0)
   const [options, setOptions] = useState(defaultOptions)
   const [selected, setSelected] = useState<string | null>(null)
@@ -230,7 +241,7 @@ export function App({ initialLanguage, initialTheme, demo = false }: { initialLa
   const searchRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef(false)
   const message = messages[language]
-  const instruments = demo ? discovered : [
+  const baseInstruments = demo ? discovered : [
     ...saved.map(item => ({
       ...(!provider ? fixtureListings.find(instrument => instrument.id === item.id) : undefined),
       ...discovered.find(instrument => instrument.id === item.id),
@@ -238,7 +249,27 @@ export function App({ initialLanguage, initialTheme, demo = false }: { initialLa
     })),
     ...discovered.filter(item => !saved.some(instrument => instrument.id === item.id)),
   ]
+  const instruments = baseInstruments.map(instrument => {
+    const history = histories[instrument.id]
+    return history ? { ...instrument, currency: history.currency, price: history.prices.at(-1)?.close, history: history.prices, difference: distanceFromSma50(history.prices) } : instrument
+  })
   const detail = instruments.find(instrument => instrument.id === detailTicker)
+  const currentResponse = historyResponse?.id === selected && historyResponse.attempt === historyAttempt ? historyResponse : undefined
+
+  useEffect(() => {
+    if (!selected || !provider) return
+    const controller = new AbortController()
+    provider.dailyHistory({ instrumentId: selected, sessions: 500, throughSessionDate: eligibleHistoryDate() }, controller.signal).then(history => {
+      if (controller.signal.aborted) return
+      setHistories(current => ({ ...current, [selected]: history }))
+      setHistoryResponse({ id: selected, attempt: historyAttempt })
+    }, error => {
+      if (controller.signal.aborted) return
+      setHistories(current => { const next = { ...current }; delete next[selected]; return next })
+      setHistoryResponse({ id: selected, attempt: historyAttempt, error })
+    })
+    return () => controller.abort()
+  }, [selected, provider, historyAttempt])
 
   useEffect(() => {
     if (demo) return
@@ -270,13 +301,14 @@ export function App({ initialLanguage, initialTheme, demo = false }: { initialLa
   }, [selected])
 
   function select(ticker: string, button?: HTMLButtonElement) {
-    const instrument = instruments.find(item => item.id === ticker)
+    const instrument = baseInstruments.find(item => item.id === ticker)
     if (!demo && instrument) setInstruments(current => current.some(item => item.id === ticker) ? current : [...current, { ...instrument, collections: [] }])
     setSaveError(false)
     restoreFocus.current = false
     origin.current = button ?? null
     setSelected(ticker)
     setDetailTicker(ticker)
+    setHistoryAttempt(value => value + 1)
   }
 
   function selectResult(metadata: InstrumentMetadata) {
@@ -291,6 +323,8 @@ export function App({ initialLanguage, initialTheme, demo = false }: { initialLa
 
   function clearProviderData(connected = Boolean(provider)) {
     provider?.clear()
+    setHistories({})
+    setHistoryResponse(undefined)
     setSearchVersion(value => value + 1)
     setInstruments(current => current.flatMap(item => {
       const fixture = demo ? demoInstruments.find(example => example.id === item.id) : undefined
@@ -351,7 +385,8 @@ export function App({ initialLanguage, initialTheme, demo = false }: { initialLa
           loading={!demo && listStatus === 'loading'} error={!demo && listStatus === 'error'} onRetry={() => setListAttempt(value => value + 1)} onDiscover={() => searchRef.current?.querySelector('input')?.focus()} />
       </section>
       <section className="panel detail-panel" inert={!selected} aria-hidden={!selected}>
-        {detail && <InstrumentDetail instrument={detail} message={message} language={language} theme={theme} expanded={expanded}
+        {detail && <InstrumentDetail key={detail.id} instrument={detail} message={message} language={language} theme={theme} expanded={expanded}
+          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error} onRetry={() => setHistoryAttempt(value => value + 1)} illustrative={demo && !provider} stale={Boolean(histories[detail.id]?.stale)}
           onExpand={() => setExpanded(value => !value)} onClose={close} onCollection={toggleCollection} backRef={backRef} saving={saving || (!demo && listStatus !== 'ready')} saveError={saveError} />}
       </section>
     </div>

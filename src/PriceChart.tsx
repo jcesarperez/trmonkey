@@ -11,26 +11,25 @@ const averages = [
   { title: 'SMA 200', color: '#a18cdd', sessions: 200 },
 ]
 
-const historyLength = 730
 const ranges = [
   { label: 'range10', days: 10 },
   { label: 'range50', days: 50 },
   { label: 'range200', days: 200 },
-  { label: 'rangeYear', days: 365 },
-  { label: 'rangeMax', days: historyLength },
+  { label: 'rangeYear', days: 252 },
+  { label: 'rangeMax', days: Infinity },
 ] as const
 
-function applyRange(chart: IChartApi | null, days: number) {
+function applyRange(chart: IChartApi | null, days: number, length: number) {
   const timeScale = chart?.timeScale()
   if (!timeScale) return
-  if (days === historyLength) timeScale.fitContent()
-  else timeScale.setVisibleLogicalRange({ from: historyLength - days, to: historyLength - 1 })
+  if (days >= length) timeScale.fitContent()
+  else timeScale.setVisibleLogicalRange({ from: length - days, to: length - 1 })
 }
 
-export function PriceChart({ history, theme, message, language }: { history: DailyPrice[]; theme: Theme; message: Messages; language: Language }) {
+export function PriceChart({ history, theme, message, language, illustrative }: { history: DailyPrice[]; theme: Theme; message: Messages; language: Language; illustrative: boolean }) {
   const container = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
-  const [range, setRange] = useState<number>(365)
+  const [range, setRange] = useState<number>(252)
   useEffect(() => {
     if (!container.current) return
     const dark = theme === 'dark'
@@ -50,7 +49,7 @@ export function PriceChart({ history, theme, message, language }: { history: Dai
     price.setData(history.map(point => ({ time: point.sessionDate as Time, value: point.close })))
     for (const average of averages) {
       const series = chart.addSeries(LineSeries, { color: average.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
-      series.setData(movingAverage(history, average.sessions).map((value, index) => ({ time: history[index].sessionDate as Time, value })))
+      series.setData(movingAverage(history, average.sessions).flatMap((value, index) => value === undefined ? [] : [{ time: history[index].sessionDate as Time, value }]))
     }
     chartRef.current = chart
     return () => {
@@ -60,14 +59,14 @@ export function PriceChart({ history, theme, message, language }: { history: Dai
   }, [history, theme, language])
 
   useEffect(() => {
-    applyRange(chartRef.current, range)
+    applyRange(chartRef.current, range, history.length)
   }, [range, history, theme, language])
 
   return <section className="chart-section" aria-label={message.chart}>
-    <div className="chart-heading"><h3>{message.chart}</h3><span>{message.demo}</span></div>
+    <div className="chart-heading"><h3>{message.chart}</h3><span>{illustrative ? message.demo : 'Twelve Data'}</span></div>
     <div className="chart-ranges" role="group" aria-label={message.chartRange}>
       {ranges.map(option => <button key={option.label} aria-pressed={range === option.days} onClick={() => {
-        if (range === option.days) applyRange(chartRef.current, range)
+        if (range === option.days) applyRange(chartRef.current, range, history.length)
         else setRange(option.days)
       }}>
         {message[option.label]}

@@ -136,6 +136,7 @@ button { color: inherit; }
 .summary-identity p { margin-top: 4px; font-size: 14px; }
 .summary-identity small, .summary-status small { font-size: 11px; color: var(--muted); }
 .quote { color: var(--muted); font-size: 19px; font-variant-numeric: tabular-nums; }
+.quote small { display: block; text-align: right; white-space: nowrap; }
 .summary-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
 .summary-status { display: flex; gap: 22px; }
 .summary-status > div { display: grid; gap: 6px; }

@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie'
-import { MarketDataError, type InstrumentMetadata, type MarketDataSource } from './marketData'
+import { MarketDataError, type DailyHistory, type DailyHistoryRequest, type InstrumentMetadata, type MarketDataSource } from './marketData'
+import { normalizeHistory } from './history'
 import { demoInstruments } from './instruments'
 
 export type InstrumentSearch = Pick<MarketDataSource, 'search'>
@@ -84,11 +85,12 @@ function providerError(status: number, retryAfter?: number): MarketDataError {
   return new MarketDataError(status >= 500 ? 'network' : 'invalidResponse')
 }
 
-export class TwelveDataSearch implements InstrumentSearch {
+export class TwelveDataSearch implements MarketDataSource {
   private scope: ReturnType<typeof accountScope>
   private cache = new Map<string, { results: InstrumentMetadata[]; expires: number }>()
   private inFlight = new Map<string, { request: Promise<InstrumentMetadata[]>; signal?: AbortSignal }>()
   private controller = new AbortController()
+  private histories = new Map<string, { history: DailyHistory; sessions: number }>()
 
   constructor(private key: string) {
     this.scope = accountScope(key)
@@ -96,6 +98,7 @@ export class TwelveDataSearch implements InstrumentSearch {
 
   clear() {
     this.cache.clear()
+    this.histories.clear()
     this.controller.abort()
     this.controller = new AbortController()
     this.inFlight.clear()
@@ -157,6 +160,32 @@ export class TwelveDataSearch implements InstrumentSearch {
 
   async validate() {
     await this.request('api_usage', this.controller.signal)
+  }
+
+  async dailyHistory(request: DailyHistoryRequest, signal?: AbortSignal): Promise<DailyHistory> {
+    signal?.throwIfAborted()
+    const generation = this.controller.signal
+    const combined = AbortSignal.any([generation, ...(signal ? [signal] : [])])
+    const cached = this.histories.get(request.instrumentId)
+    const retained = cached && Date.now() - Date.parse(cached.history.fetchedAt) < 7 * 86400000 ? cached : undefined
+    if (retained && retained.history.throughSessionDate === request.throughSessionDate && retained.sessions >= request.sessions) {
+      return { ...retained.history, prices: retained.history.prices.slice(-request.sessions) }
+    }
+    const [mic, symbol] = request.instrumentId.split(':')
+    try {
+      // Twelve Data's daily end_date is exclusive. Normalize to the inclusive contract below.
+      const endDate = new Date(Date.parse(request.throughSessionDate) + 86400000).toISOString().slice(0, 10)
+      const data = await this.request('time_series?' + new URLSearchParams({ symbol, mic_code: mic, interval: '1day', adjust: 'splits', outputsize: String(request.sessions), end_date: endDate }), combined)
+      const history = normalizeHistory(data, request)
+      combined.throwIfAborted()
+      this.histories.set(request.instrumentId, { history, sessions: request.sessions })
+      return history
+    } catch (error) {
+      combined.throwIfAborted()
+      if (error instanceof MarketDataError && ['authentication', 'notEntitled', 'unavailable'].includes(error.code)) this.histories.delete(request.instrumentId)
+      else if (retained) return { ...retained.history, prices: retained.history.prices.slice(-request.sessions), stale: true }
+      throw error
+    }
   }
 
   async search(query: string, signal?: AbortSignal) {

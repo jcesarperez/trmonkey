@@ -36,6 +36,7 @@ export interface DailyHistory {
   prices: DailyPrice[]
   /** Missing sessions verified against a trading calendar, when available. */
   missingSessions?: string[]
+  stale?: boolean
 }
 
 export interface DailyHistoryRequest {

@@ -49,6 +49,8 @@ Use Node.js 22, matching the CI environment, and npm. Run commands from the repo
 
 Before integrating a change, run `npm test` and `npm run build`, and resolve failures caused by that change. For UI changes, check the normal entry point, responsive layouts, both themes and applicable translations. Keep analytical tests deterministic by using representative price-history fixtures.
 
+Before pushing an implementation change to `develop` (directly or through a pull request), start the local development server, verify that it responds, and provide the user with a working local URL (for example, `http://localhost:5173/`) and the test and build results. Leave the server running for the user's review. Wait for the user's explicit approval before pushing or integrating the change into `develop`.
+
 The production PWA uses a relative base path (`./`) for GitHub Pages. Keep asset paths, manifest scope and service-worker behavior compatible with that deployment.
 
 ## Trunk-based development (TBD)

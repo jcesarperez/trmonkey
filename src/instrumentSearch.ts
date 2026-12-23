@@ -87,6 +87,7 @@ function providerError(status: number, retryAfter?: number): MarketDataError {
 }
 
 export class TwelveDataSearch implements MarketDataSource {
+  onAuthenticationFailure?: () => void
   private scope: ReturnType<typeof accountScope>
   private cache = new Map<string, { results: InstrumentMetadata[]; expires: number }>()
   private inFlight = new Map<string, { request: Promise<InstrumentMetadata[]>; signal?: AbortSignal }>()
@@ -148,6 +149,7 @@ export class TwelveDataSearch implements MarketDataSource {
           await db.budgets.update(id, { pausedUntil: pause })
           throw new MarketDataError('rateLimited', Math.ceil((pause - Date.now()) / 1000))
         }
+        if (status === 401 && path !== 'api_usage') this.onAuthenticationFailure?.()
         throw providerError(status)
       }
       if (!data || typeof data !== 'object') throw new MarketDataError('invalidResponse')

@@ -6,6 +6,7 @@ import { demoInstruments, defaultOptions, visibleInstruments, trends, signals, t
 import { messages, type Language, type Messages } from './messages'
 import { PriceChart } from './PriceChart'
 import { Search, errorText } from './Search'
+import { KeyForm, Preferences, RemoveKey } from './CredentialControls'
 import { fixtureListings, fixtureSearch, TwelveDataSearch } from './instrumentSearch'
 import type { DailyHistory, InstrumentMetadata } from './marketData'
 import { listingIdentity } from './marketData'
@@ -33,29 +34,13 @@ function Missing({ message }: { message: Messages }) {
   return <span title={message.missingData} aria-label={message.missingData}>—</span>
 }
 
-function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onProvider, onClear }: {
+function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onConfigure, onRemove, onSetup, onClear }: {
   message: Messages; theme: Theme; language: Language
   onTheme: (theme: Theme) => void; onLanguage: (language: Language) => void
-  provider: TwelveDataSearch | null; onProvider: (provider: TwelveDataSearch | null) => void; onClear: () => void
+  provider: TwelveDataSearch | null; onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void; onClear: () => void
 }) {
   const menu = useRef<HTMLDetailsElement>(null)
-  const [key, setKey] = useState('')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<unknown>()
-  async function connect() {
-    if (!key.trim()) return
-    const candidate = new TwelveDataSearch(key.trim())
-    setKey('')
-    setPending(true)
-    setError(undefined)
-    try {
-      await candidate.validate()
-      onProvider(candidate)
-    } catch (error) {
-      candidate.disconnect()
-      setError(error)
-    } finally { setPending(false) }
-  }
+  const [changing, setChanging] = useState(false)
 
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -75,23 +60,14 @@ function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onP
       <span className="user-icon" aria-hidden="true" />
     </summary>
     <div className="user-popover">
-      <label>{message.theme}<select value={theme} onChange={event => onTheme(event.target.value as Theme)}>
-        <option value="light">{message.light}</option><option value="dark">{message.dark}</option>
-      </select></label>
-      <label>{message.language}<select value={language} onChange={event => onLanguage(event.target.value as Language)}>
-        <option value="en" lang="en">English</option><option value="es" lang="es">Español</option>
-      </select></label>
+      <Preferences message={message} theme={theme} language={language} onTheme={onTheme} onLanguage={onLanguage} />
       <div className="provider-settings">
         <strong>{message.provider} / {provider ? message.connected : message.fixture}</strong>
-        {provider ? <><button className="reset-button" onClick={() => onProvider(null)}>{message.disconnect}</button>
-          <button className="reset-button" onClick={onClear}>{message.clearCache}</button></> :
-          <form onSubmit={event => { event.preventDefault(); void connect() }}>
-            <label htmlFor="api-key">{message.apiKey}</label>
-            <input id="api-key" type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)} disabled={pending} />
-            <button className="reset-button" disabled={pending || !key.trim()}>{pending ? message.connecting : message.connect}</button>
-          </form>}
-        {Boolean(error) && <p role="status">{errorText(error, message)}</p>}
-        <p>{message.keyHint}</p>
+        {provider ? <>
+          {changing && onConfigure ? <KeyForm message={message} onConfigure={onConfigure} onCancel={() => setChanging(false)} /> : onConfigure && <button className="reset-button" onClick={() => setChanging(true)}>{message.changeKey}</button>}
+          {onRemove && !changing && <RemoveKey message={message} onRemove={onRemove} />}
+          <button className="reset-button" onClick={onClear}>{message.clearCache}</button>
+        </> : onSetup && <button className="reset-button" onClick={onSetup}>{message.configureKey}</button>}
       </div>
     </div>
   </details>
@@ -230,7 +206,11 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
   </>
 }
 
-export function App({ initialLanguage, initialTheme, demo = false, initialProvider = null }: { initialLanguage: Language; initialTheme: Theme; demo?: boolean; initialProvider?: TwelveDataSearch | null }) {
+export function App({ initialLanguage, initialTheme, demo = false, demoMode = false, initialProvider: provider = null, onConfigure, onRemove, onSetup, onLanguageChange, onThemeChange }: {
+  initialLanguage: Language; initialTheme: Theme; demo?: boolean; demoMode?: boolean; initialProvider?: TwelveDataSearch | null
+  onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void
+  onLanguageChange?: (language: Language) => void; onThemeChange?: (theme: Theme) => void
+}) {
   const [language, setLanguage] = useState(initialLanguage)
   const [theme, setTheme] = useState(initialTheme)
   const [discovered, setInstruments] = useState<Instrument[]>(demo ? demoInstruments : [])
@@ -239,7 +219,6 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
   const [listAttempt, setListAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(false)
-  const [provider, setProvider] = useState<TwelveDataSearch | null>(initialProvider)
   const [histories, setHistories] = useState<Record<string, DailyHistory>>({})
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const [historyResponse, setHistoryResponse] = useState<{ id: string; attempt: number; error?: unknown }>()
@@ -256,7 +235,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
   const baseInstruments = demo ? discovered : [
     ...saved.map(item => ({
       ...(listingIdentity(item.id).type ? listingIdentity(item.id) : undefined),
-      ...(!provider ? fixtureListings.find(instrument => instrument.id === item.id) : undefined),
+      ...(!provider ? (demoMode ? demoInstruments : fixtureListings).find(instrument => instrument.id === item.id) : undefined),
       ...discovered.find(instrument => instrument.id === item.id),
       ...item,
     })),
@@ -330,7 +309,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
     setInstruments(current => {
       const existing = current.find(item => item.id === metadata.id)
       if (!provider && existing) return current
-      const next = { ...metadata, collections: existing?.collections ?? [] }
+      const next = { ...(demoMode ? demoInstruments.find(item => item.id === metadata.id) : undefined), ...metadata, collections: existing?.collections ?? [] }
       return existing ? current.map(item => item.id === metadata.id ? next : item) : [...current, next]
     })
     select(metadata.id)
@@ -349,12 +328,6 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
       return item.collections.length ? [{ id: item.id, ticker: item.ticker, mic: item.mic, collections: item.collections }] : []
     }))
     close()
-  }
-
-  function changeProvider(next: TwelveDataSearch | null) {
-    clearProviderData(Boolean(next))
-    provider?.disconnect()
-    setProvider(next)
   }
 
   function close() {
@@ -391,17 +364,19 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
         <UserMenu message={message} theme={theme} language={language} onTheme={next => {
           setTheme(next)
           saveTheme(next)
-        }} onLanguage={setLanguage} provider={provider} onProvider={changeProvider} onClear={() => clearProviderData()} />
+          onThemeChange?.(next)
+        }} onLanguage={next => { setLanguage(next); onLanguageChange?.(next) }} provider={provider} onConfigure={onConfigure} onRemove={onRemove} onSetup={onSetup} onClear={() => clearProviderData()} />
       </div>
     </header>
+    {demoMode && <div className="demo-notice" role="status"><span>{message.demoWarning}</span>{onSetup && <button className="reset-button" onClick={onSetup}>{message.configureKey}</button>}</div>}
     <div className={'workspace' + (selected ? ' has-detail' : '') + (expanded ? ' expanded' : '')}>
       <section className="panel list-panel" aria-label={message.myInstruments}>
-        <InstrumentList instruments={instruments} selected={detailTicker} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} demo={demo && !provider}
+        <InstrumentList instruments={instruments} selected={detailTicker} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} demo={(demo || demoMode) && !provider}
           loading={!demo && listStatus === 'loading'} error={!demo && listStatus === 'error'} onRetry={() => setListAttempt(value => value + 1)} onDiscover={() => searchRef.current?.querySelector('input')?.focus()} />
       </section>
       <section className="panel detail-panel" inert={!selected} aria-hidden={!selected}>
         {detail && <InstrumentDetail key={detail.id} instrument={detail} message={message} language={language} theme={theme} expanded={expanded}
-          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error} onRetry={() => setHistoryAttempt(value => value + 1)} illustrative={demo && !provider} stale={Boolean(histories[detail.id]?.stale)}
+          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error} onRetry={() => setHistoryAttempt(value => value + 1)} illustrative={(demo || demoMode) && !provider} stale={Boolean(histories[detail.id]?.stale)}
           onExpand={() => setExpanded(value => !value)} onClose={close} onCollection={toggleCollection} backRef={backRef} saving={saving || (!demo && listStatus !== 'ready')} saveError={saveError} />}
       </section>
     </div>

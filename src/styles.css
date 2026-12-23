@@ -215,3 +215,50 @@ button { color: inherit; }
 .provider-settings p { color: var(--muted); line-height: 1.4; }
 .user-popover { width: min(280px, calc(100vw - 28px)); max-height: 80dvh; overflow: auto; }
 .search-dropdown .no-results button { margin-top: 7px; color: var(--accent); padding: 5px 0; }
+
+.welcome-page { min-height: 100dvh; padding: 22px 24px 40px; background: var(--surface); }
+.welcome-header { max-width: 1000px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.welcome-settings { flex-wrap: wrap; }
+.welcome-settings label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.welcome-card { width: min(100%, 640px); margin: 24px auto 0; padding: clamp(20px, 4vw, 28px); border: 1px solid var(--border); border-radius: 12px; background: var(--panel); display: grid; gap: 14px; }
+.welcome-card h2 { font-size: clamp(22px, 5vw, 30px); line-height: 1.15; font-weight: 720; letter-spacing: -.5px; }
+.welcome-card p { color: var(--muted); line-height: 1.55; }
+.welcome-steps { display: grid; gap: 14px; list-style: none; counter-reset: step; padding: 0; }
+.welcome-steps li { counter-increment: step; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; align-items: start; }
+.welcome-steps li::before { content: counter(step); width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: var(--accent); background: var(--selected); font-weight: 650; }
+.welcome-steps h3 { font-weight: 650; margin: 4px 0 5px; }
+.welcome-steps a { display: inline-block; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; margin-top: 6px; }
+.key-form, .remove-key { display: grid; gap: 8px; }
+.key-form label { font-size: 13px; color: var(--muted); }
+.key-form input { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--foreground); padding: 10px 12px; }
+.primary-button { background: var(--accent); color: var(--panel); padding: 10px 16px; border-radius: 6px; font-weight: 650; }
+.primary-button:disabled { opacity: .5; cursor: default; }
+.key-hint, .demo-choice p { font-size: 12px; }
+.demo-choice { border-top: 1px solid var(--border); padding-top: 16px; text-align: center; display: grid; gap: 8px; }
+.connection-error { border: 1px solid var(--negative); padding: 10px; border-radius: 6px; }
+.demo-notice { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 8px 28px; color: var(--foreground); background: var(--selected); font-size: 12px; }
+.demo-notice .reset-button { background: var(--panel); }
+@media (max-width: 600px) {
+  .welcome-page { padding: 14px 12px 24px; }
+  .welcome-header { align-items: flex-start; }
+  .welcome-settings { flex-direction: column; align-items: flex-end; }
+  .welcome-card { padding: 20px 16px; }
+  .demo-notice { padding: 8px 14px; }
+}
+
+.welcome-layout { max-width: 1000px; margin: clamp(24px, 5vh, 48px) auto 0; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(20px, 4vw, 48px); align-items: start; }
+.welcome-layout.connection-only { display: block; }
+.welcome-layout .welcome-card { margin: 0 auto; }
+.welcome-intro { padding: clamp(14px, 3vw, 24px) 0; display: grid; gap: 18px; }
+.welcome-intro h2 { font-size: clamp(28px, 4vw, 42px); line-height: 1.08; font-weight: 720; letter-spacing: -1px; }
+.welcome-intro p { color: var(--muted); line-height: 1.6; }
+.welcome-benefits { display: grid; gap: 10px; }
+.welcome-benefits > div { background: var(--selected); border-radius: 8px; padding: 14px 16px; }
+.welcome-benefits h3 { font-weight: 650; color: var(--accent); margin-bottom: 4px; }
+@media (max-width: 760px) {
+  .welcome-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 20px; }
+  .welcome-intro { padding: 0; gap: 12px; }
+  .welcome-benefits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .welcome-layout .welcome-card { width: 100%; }
+}
+@media (max-width: 390px) { .welcome-benefits { grid-template-columns: minmax(0, 1fr); } }

@@ -10,6 +10,17 @@ const eod = days.map((date, index) => ({ exchange: 'XETRA', code: 'XNAS', date, 
 const chart = { currency: 'EUR', t: days.map(date => Date.parse(date) / 1000), c: eod.map(row => row.close) }
 const request = { instrumentId: 'XETR:XNAS:etf:EUR', sessions: 500, throughSessionDate }
 
+test('searches by a single name term and filters the candidate listings locally', async () => {
+  const provider = new EulerpoolSearch('fixture-key')
+  const mock = vi.spyOn(provider as unknown as { request(path: string): Promise<unknown> }, 'request')
+    .mockResolvedValue([metadata, { ...metadata, code: 'OTHER', name: 'Xtrackers World ETF' }])
+  try {
+    expect(await provider.search('nasdaq xtrackers')).toMatchObject([{ id: request.instrumentId }])
+    expect(mock).toHaveBeenCalledTimes(1)
+    expect(mock.mock.calls[0][0]).toContain('name=xtrackers')
+  } finally { provider.disconnect() }
+})
+
 test('uses short US EOD history through the requested date with only prices and splits', async () => {
   const provider = new EulerpoolSearch('fixture-key')
   const stock = { ...request, instrumentId: 'XNGS:NEW' }

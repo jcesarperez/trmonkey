@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { MarketDataError, minimumSearchLength, isShareClass, type InstrumentMetadata } from './marketData'
 import type { Instrument } from './instruments'
-import type { InstrumentSearch } from './instrumentSearch'
+import { listingMetadata, matchingListings, type InstrumentSearch } from './instrumentSearch'
 import type { Messages } from './messages'
 
 export function errorText(error: unknown, message: Messages) {
@@ -20,7 +20,13 @@ export function Search({ instruments, source, message, onSelect }: {
   const normalized = query.trim().toLowerCase()
   const shown = open && normalized.length > 0
   const current = response?.query === normalized && response.source === source && response.attempt === attempt ? response : undefined
-  const results = current?.results ?? []
+  const results = current?.results?.slice() ?? []
+  if (current) {
+    const saved = instruments.filter(item => item.collections.length)
+    for (const item of matchingListings(saved, normalized)) {
+      if (!results.some(result => result.id === item.id)) results.push(listingMetadata(item))
+    }
+  }
   const activeResult = results[active]
 
   useEffect(() => {

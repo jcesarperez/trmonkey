@@ -19,6 +19,13 @@ test('fixture searches names and identifiers without exposing illustrative analy
   expect(await fixtureSearch.search('ie00b53szb19')).toMatchObject([{ id: 'XAMS:CNDX:etf:EUR' }])
 })
 
+test('matches all terms in any order across fund names and listing metadata', async () => {
+  expect(await fixtureSearch.search('NASDAQ   xtrackers')).toMatchObject([{ ticker: 'XNAS' }])
+  expect(await fixtureSearch.search('eur xetra xnas')).toMatchObject([{ ticker: 'XNAS' }])
+  expect(await fixtureSearch.search('fondo world fidelity')).toMatchObject([{ type: 'mutualFund' }])
+  expect(await fixtureSearch.search('xtrackers USD')).toEqual([])
+})
+
 test('deduplicates a traditional fund by ISIN and currency without reusing listing price identity', () => {
   const fund = { code: 'FUND1', exchange: 'EUFUND', currency: 'EUR', type: 'FUND', isin: 'IE00BYX5NX33' }
   const results = normalizeListings([fund, { ...fund, code: 'OTHER' }, { ...fund, currency: 'USD' }, { ...fund, isin: null }])

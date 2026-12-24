@@ -131,11 +131,11 @@ function FilterMenu({ options, onChange, message }: { options: ListOptions; onCh
       <fieldset><legend>{message.signal}</legend>{checks('signals', signals)}
         <label><input type="checkbox" checked={options.unknownSignal} onChange={event => onChange({ ...options, unknownSignal: event.target.checked })} />{message.missingData}</label></fieldset>
       <label className="sort-label">{message.sort}
-        <select value={options.sort} onChange={event => onChange({ ...options, sort: event.target.value as Sort, direction: event.target.value === 'name' ? 'asc' : 'desc' })}>
-          {(['default', 'name', 'difference', 'trend', 'signal'] as const).map(sort => <option key={sort} value={sort}>{message[sort]}</option>)}
+        <select value={options.sort} onChange={event => onChange({ ...options, sort: event.target.value as Sort, direction: ['name', 'ticker'].includes(event.target.value) ? 'asc' : 'desc' })}>
+          {(['name', 'ticker', 'difference', 'trend', 'signal'] as const).map(sort => <option key={sort} value={sort}>{message[sort]}</option>)}
         </select>
       </label>
-      <label className="sort-label">{message.direction}<select disabled={options.sort === 'default'} value={options.direction} onChange={event => onChange({ ...options, direction: event.target.value as ListOptions['direction'] })}>
+      <label className="sort-label">{message.direction}<select value={options.direction} onChange={event => onChange({ ...options, direction: event.target.value as ListOptions['direction'] })}>
         <option value="asc">{message.asc}</option><option value="desc">{message.desc}</option>
       </select></label>
       <button className="reset-button" onClick={() => onChange(defaultOptions)}>{message.reset}</button>

@@ -4,12 +4,29 @@ import { demoInstruments } from './instruments'
 import { covers, historyDatabase, maximumHistories, readSnapshots, resetHistoryCache, saveSnapshot, sliceHistory, validSnapshot, type Snapshot } from './historyCache'
 
 export type InstrumentSearch = Pick<MarketDataSource, 'search'>
-export const fixtureListings: InstrumentMetadata[] = demoInstruments.map(({ id, ticker, mic, name, exchange, currency, type, isin }) => ({ id, ticker, mic, name, exchange, currency, type, isin }))
+export function listingMetadata({ id, ticker, mic, name, exchange, currency, type, isin, aliases, source }: InstrumentMetadata): InstrumentMetadata {
+  return { id, ticker, mic, name, exchange, currency, type, isin, aliases, source }
+}
+
+export const fixtureListings = demoInstruments.map(listingMetadata)
+
+function searchTerms(query: string) {
+  return query.trim().toLowerCase().split(/\s+/)
+}
+
+export function matchingListings(listings: InstrumentMetadata[], query: string) {
+  const terms = searchTerms(query)
+  return listings.filter(item => {
+    const type = item.type === 'mutualFund' ? 'mutual fund fondo' : item.type === 'stock' ? 'stock acción' : item.type
+    const fields = [item.ticker, ...(item.aliases ?? []), item.name, item.id, item.isin, item.exchange, item.mic, item.currency, type]
+    return terms.every(term => fields.some(value => value?.toLowerCase().includes(term)))
+  })
+}
+
 export const fixtureSearch: InstrumentSearch = {
   async search(query, signal) {
     signal?.throwIfAborted()
-    const normalized = query.trim().toLowerCase()
-    return fixtureListings.filter(item => [item.ticker, item.name, item.id, item.isin].some(value => value?.toLowerCase().includes(normalized)))
+    return matchingListings(fixtureListings, query)
   },
 }
 
@@ -247,6 +264,22 @@ export class EulerpoolSearch implements MarketDataSource {
     const normalized = query.trim().toUpperCase()
     if (normalized.length < minimumSearchLength) return []
     if (isinPattern.test(normalized)) return this.lookup(new URLSearchParams({ isin: normalized, limit: '100' }), signal)
+    const terms = searchTerms(query)
+    if (terms.length > 1) {
+      // Fetch one candidate set, then match the remaining terms across listing fields.
+      const isin = terms.find(term => isinPattern.test(term.toUpperCase()))
+      const keywords = terms.filter(term => !/^(eur|usd|gbp|gbx|chf|jpy|cad|aud|etf|fund|fondo|ucits)$/.test(term))
+      const name = (keywords.length ? keywords : terms).reduce((a, b) => a.length >= b.length ? a : b)
+      const params = new URLSearchParams({ limit: '100' })
+      if (isin) params.set('isin', isin.toUpperCase())
+      else if (keywords.length === 1 && /^[a-z0-9-]{1,6}$/.test(name)) params.set('code', name.toUpperCase())
+      else params.set('name', name)
+      let results = await this.lookup(params, signal)
+      if (params.has('code') && !results.length) {
+        results = await this.lookup(new URLSearchParams({ name, limit: '100' }), signal)
+      }
+      return matchingListings(results, query)
+    }
     const ticker = normalized.split('.')[0]
     if (/^[A-Z0-9-]+$/.test(ticker)) {
       const results = await this.lookup(new URLSearchParams({ code: ticker, limit: '100' }), signal)

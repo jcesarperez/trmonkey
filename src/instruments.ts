@@ -80,6 +80,7 @@ export const demoInstruments: DemoInstrument[] = examples.map(([ticker, name, ex
 
 // Representative expanded listings, with synthetic histories for local UI review only.
 for (const metadata of [
+  { id: 'XETR:XNAS:etf:EUR', ticker: 'XNAS', mic: 'XETR', name: 'Xtrackers NASDAQ 100 UCITS ETF 1C', exchange: 'Xetra', currency: 'EUR', isin: 'IE00BMFKG444', type: 'etf' as const, priceBasis: 'splitAdjusted' as const },
   { id: 'XAMS:CNDX:etf:EUR', ticker: 'CNDX', mic: 'XAMS', name: 'iShares NASDAQ 100 UCITS ETF USD (Acc)', exchange: 'Euronext Amsterdam', currency: 'EUR', isin: 'IE00B53SZB19', type: 'etf' as const, priceBasis: 'splitAdjusted' as const },
   { id: 'XFRA:0P0001CLDK:mutualFund:EUR', ticker: '0P0001CLDK', mic: 'XFRA', name: 'Fidelity MSCI World Index Fund EUR P Acc', exchange: 'Frankfurt', currency: 'EUR', type: 'mutualFund' as const, priceBasis: 'nav' as const },
 ]) {
@@ -88,7 +89,7 @@ for (const metadata of [
   demoInstruments.push({ ...metadata, ...metrics, history, price: metrics.price!, difference: metrics.difference!, strategy: calculateSignal(metrics), collections: ['watchlist'] })
 }
 
-export type Sort = 'default' | 'name' | 'difference' | 'trend' | 'signal'
+export type Sort = 'ticker' | 'name' | 'difference' | 'trend' | 'signal'
 export interface ListOptions {
   collections: Collection[]
   trends: Trend[]
@@ -103,8 +104,8 @@ export const defaultOptions: ListOptions = {
   collections: ['portfolio', 'watchlist'],
   trends: [...trends],
   signals: [...signals],
-  sort: 'default',
-  direction: 'desc',
+  sort: 'name',
+  direction: 'asc',
   unknownTrend: true,
   unknownSignal: true,
 }
@@ -122,10 +123,15 @@ export function visibleInstruments<T extends Instrument>(instruments: T[], optio
     return direction * (a - b)
   }
   switch (options.sort) {
-    case 'name': return result.sort((a, b) => direction * (a.name ?? a.ticker).localeCompare(b.name ?? b.ticker, language))
+    case 'ticker':
+    case 'name': {
+      const collator = new Intl.Collator(language, { sensitivity: 'base', numeric: true })
+      const label = (item: Instrument) => options.sort === 'name' ? item.name || item.ticker : item.ticker
+      return result.sort((a, b) => direction * collator.compare(label(a), label(b)) ||
+        collator.compare(a.ticker, b.ticker) || a.id.localeCompare(b.id))
+    }
     case 'difference': return result.sort((a, b) => compare(a.difference, b.difference))
     case 'trend': return result.sort((a, b) => compare(a.trend ? -trends.indexOf(a.trend) : undefined, b.trend ? -trends.indexOf(b.trend) : undefined))
     case 'signal': return result.sort((a, b) => compare(a.strategy?.signal ? -signals.indexOf(a.strategy.signal) : undefined, b.strategy?.signal ? -signals.indexOf(b.strategy.signal) : undefined))
-    default: return result
   }
 }

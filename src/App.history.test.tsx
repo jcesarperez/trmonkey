@@ -8,9 +8,10 @@ import { collectionDatabase, toggleMembership } from './collections'
 import { EulerpoolSearch } from './instrumentSearch'
 import { MarketDataError, type DailyHistoryRequest } from './marketData'
 import { demoInstruments } from './instruments'
+import { messages } from './messages'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-vi.mock('./PriceChart', () => ({ PriceChart: () => null }))
+vi.mock('./PriceChart', () => ({ PriceChart: ({ history }: { history: typeof prices }) => <span className="chart-date">{history.at(-1)?.sessionDate}</span> }))
 
 const prices = demoInstruments[0].history
 function history(request: DailyHistoryRequest, nav = false) {
@@ -61,6 +62,44 @@ test('loads saved listing and NAV metrics before detail is opened, continuing pa
   } finally {
     await act(async () => root.unmount())
     listingHistory.mockRestore()
+    await collectionDatabase.instruments.clear()
+  }
+})
+
+test('shows all cached dates and the same chart while a refresh is pending, then preserves them on quota exhaustion', async () => {
+  await collectionDatabase.instruments.clear()
+  await toggleMembership({ id: 'XNGS:AAPL', ticker: 'AAPL', mic: 'XNGS', name: 'Apple' }, 'portfolio')
+  await toggleMembership({ id: 'XNGS:NVDA', ticker: 'NVDA', mic: 'XNGS', name: 'NVIDIA' }, 'watchlist')
+  const provider = new EulerpoolSearch('fixture-key', 'fixture-revision')
+  const cached = vi.spyOn(provider, 'cachedHistories').mockImplementation(async requests =>
+    requests.map(request => ({ ...history(request), throughSessionDate: prices.at(-1)!.sessionDate, stale: true })))
+  let finish!: () => void
+  const loading = vi.spyOn(provider, 'dailyHistory').mockImplementation(request => new Promise(resolve => {
+    finish = () => resolve({ ...history(request), stale: true, refreshError: new MarketDataError('rateLimited', 60) })
+  }))
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<App initialLanguage="es" initialTheme="dark" initialProvider={provider} />))
+    await until(() => {
+      expect(container.querySelectorAll('.stale-date')).toHaveLength(2)
+      expect(loading).toHaveBeenCalledOnce()
+    })
+    const row = container.querySelector('.instrument-row')!
+    expect(row.textContent).toContain(prices.at(-1)!.sessionDate)
+    expect(row.textContent).toContain(messages.es.delayed)
+    await act(async () => row.querySelector('button')?.click())
+    expect(container.querySelector('.chart-date')?.textContent).toBe(prices.at(-1)!.sessionDate)
+    expect(container.querySelector('.signal-label')?.textContent).toBe(container.querySelector('.detail-panel .signal-label')?.textContent)
+    await act(async () => finish())
+    expect(container.querySelector('.chart-date')?.textContent).toBe(prices.at(-1)!.sessionDate)
+    expect(container.querySelector('.detail-panel')?.textContent).toContain(messages.es.rateLimited)
+    expect(loading).toHaveBeenCalledOnce()
+  } finally {
+    await act(async () => root.unmount())
+    provider.disconnect()
+    cached.mockRestore()
+    loading.mockRestore()
     await collectionDatabase.instruments.clear()
   }
 })

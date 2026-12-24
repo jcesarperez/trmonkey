@@ -19,6 +19,19 @@ const ranges = [
   { label: 'rangeMax', days: Infinity },
 ] as const
 
+const rangeKey = 'trmonkey-chart-range'
+
+function getInitialRange() {
+  try {
+    const saved = localStorage.getItem(rangeKey)
+    const option = ranges.find(range => range.label === saved)
+    if (option) return option.days
+  } catch {
+    // Storage may be unavailable in private browsing contexts.
+  }
+  return 252
+}
+
 function applyRange(chart: IChartApi | null, days: number, length: number) {
   const timeScale = chart?.timeScale()
   if (!timeScale) return
@@ -29,7 +42,7 @@ function applyRange(chart: IChartApi | null, days: number, length: number) {
 export function PriceChart({ history, missingSessions, metrics, theme, message, language, illustrative, nav, source }: { history: DailyPrice[]; missingSessions?: string[]; metrics: TrendMetrics; theme: Theme; message: Messages; language: Language; illustrative: boolean; nav?: boolean; source?: string }) {
   const container = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
-  const [range, setRange] = useState<number>(252)
+  const [range, setRange] = useState<number>(getInitialRange)
   const number = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   useEffect(() => {
     if (!container.current) return
@@ -61,12 +74,13 @@ export function PriceChart({ history, missingSessions, metrics, theme, message, 
 
   useEffect(() => {
     applyRange(chartRef.current, range, history.length)
-  }, [range, history, theme, language])
+  }, [range, history, missingSessions, theme, language])
 
   return <section className="chart-section" aria-label={message.chart}>
     <div className="chart-heading"><h3>{message.chart}</h3><span>{illustrative ? message.demo : source ?? 'Eulerpool'}</span></div>
     <div className="chart-ranges" role="group" aria-label={message.chartRange}>
       {ranges.map(option => <button key={option.label} aria-pressed={range === option.days} onClick={() => {
+        try { localStorage.setItem(rangeKey, option.label) } catch { /* The chart still works without storage. */ }
         if (range === option.days) applyRange(chartRef.current, range, history.length)
         else setRange(option.days)
       }}>

@@ -48,6 +48,8 @@ export interface DailyHistory {
   /** Missing sessions verified against a trading calendar, when available. */
   missingSessions?: string[]
   stale?: boolean
+  /** A failed refresh left a usable, delayed series. */
+  refreshError?: MarketDataError
 }
 
 export interface DailyHistoryRequest {
@@ -78,6 +80,7 @@ export class MarketDataError extends Error {
 /** Fetch reference data and daily history independently of the UI or storage. */
 export interface MarketDataSource {
   search(query: string, signal?: AbortSignal): Promise<InstrumentMetadata[]>
+  cachedHistories?(requests: DailyHistoryRequest[]): Promise<Array<DailyHistory & { needsRefresh?: boolean }>>
   dailyHistory(request: DailyHistoryRequest, signal?: AbortSignal): Promise<DailyHistory>
 }
 

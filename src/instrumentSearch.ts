@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import { MarketDataError, minimumSearchLength, listingIdentity, normalizeCurrency, isShareClass, type DailyHistory, type DailyHistoryRequest, type DailyPrice, type InstrumentMetadata, type MarketDataSource, type PriceBasis } from './marketData'
 import { demoInstruments } from './instruments'
+import { covers, historyDatabase, maximumHistories, readSnapshots, resetHistoryCache, saveSnapshot, sliceHistory, validSnapshot, type Snapshot } from './historyCache'
 
 export type InstrumentSearch = Pick<MarketDataSource, 'search'>
 export const fixtureListings: InstrumentMetadata[] = demoInstruments.map(({ id, ticker, mic, name, exchange, currency, type, isin }) => ({ id, ticker, mic, name, exchange, currency, type, isin }))
@@ -165,14 +166,31 @@ async function accountScope(key: string) {
 
 export class EulerpoolSearch implements MarketDataSource {
   onAuthenticationFailure?: () => void
+  connectionError?: MarketDataError
+  private validation?: Promise<unknown>
   private scope: ReturnType<typeof accountScope>
   private controller = new AbortController()
   private cache = new Map<string, { data: unknown; expires: number }>()
-  private histories = new Map<string, { history: DailyHistory; sessions: number }>()
+  private histories = new Map<string, Snapshot>()
+  private pending = new Map<string, Promise<DailyHistory>>()
   private metadata = new Map<string, InstrumentMetadata>()
-  constructor(private key: string) { this.scope = accountScope(key) }
-  clear() { this.controller.abort(); this.controller = new AbortController(); this.cache.clear(); this.histories.clear(); this.metadata.clear() }
-  disconnect() { this.clear(); this.key = ''; void this.scope.then(({ db }) => db.close(), () => {}) }
+  constructor(private key: string, readonly revision?: string) { this.scope = accountScope(key) }
+
+  resetMemory() {
+    this.controller.abort()
+    this.controller = new AbortController()
+    this.cache.clear()
+    this.histories.clear()
+    this.pending.clear()
+    this.metadata.clear()
+  }
+
+  async clear() {
+    if (this.revision) await resetHistoryCache(this.revision)
+    this.resetMemory()
+  }
+
+  disconnect() { this.resetMemory(); this.key = ''; void this.scope.then(({ db }) => db.close(), () => {}) }
 
   private async reserve() {
     const { db, id } = await this.scope
@@ -191,6 +209,9 @@ export class EulerpoolSearch implements MarketDataSource {
   private async request(path: string, signal?: AbortSignal, validation = false, ttl = 0): Promise<unknown> {
     const combined = AbortSignal.any([this.controller.signal, ...(signal ? [signal] : [])])
     combined.throwIfAborted()
+    if (!validation && this.validation) await this.validation
+    combined.throwIfAborted()
+    if (this.connectionError) throw this.connectionError
     const cached = this.cache.get(path)
     if (cached && cached.expires > Date.now()) return cached.data
     try {
@@ -211,7 +232,11 @@ export class EulerpoolSearch implements MarketDataSource {
       return data
     } catch (error) { combined.throwIfAborted(); if (error instanceof MarketDataError) throw error; throw new MarketDataError('network') }
   }
-  async validate() { await this.request('equity/search?q=AAPL', undefined, true, 60000) }
+  async validate() {
+    this.validation = this.request('equity/search?q=AAPL', undefined, true, 60000)
+    try { await this.validation }
+    finally { this.validation = undefined }
+  }
 
   private async lookup(params: URLSearchParams, signal?: AbortSignal) {
     const results = normalizeListings(await this.request('market/global/tickers?' + params, signal, false, 900000))
@@ -245,9 +270,76 @@ export class EulerpoolSearch implements MarketDataSource {
     return match && { ...match, id, mic }
   }
 
+  private async readCache(requests: DailyHistoryRequest[]) {
+    if (!this.revision) return
+    try {
+      const { id } = await this.scope
+      return await readSnapshots(this.revision, id, requests)
+    } catch { /* History storage is optional. Continue with memory and the normal quota checks. */ }
+  }
+
+  async cachedHistories(requests: DailyHistoryRequest[]) {
+    const stored = await this.readCache(requests)
+    return requests.flatMap(request => {
+      const snapshot = stored?.snapshots.find(item => item.instrumentId === request.instrumentId)
+      if (!snapshot) return []
+      const history = sliceHistory(snapshot, request)
+      if (this.connectionError) return [{ ...history, stale: true, refreshError: this.connectionError }]
+      return [covers(snapshot, request) ? history : { ...history, needsRefresh: true }]
+    })
+  }
+
   async dailyHistory(request: DailyHistoryRequest, signal?: AbortSignal): Promise<DailyHistory> {
-    const cached = this.histories.get(request.instrumentId)
-    if (cached && cached.history.throughSessionDate === request.throughSessionDate && cached.sessions >= request.sessions) return { ...cached.history, prices: cached.history.prices.slice(-request.sessions) }
+    const combined = AbortSignal.any([this.controller.signal, ...(signal ? [signal] : [])])
+    combined.throwIfAborted()
+    const key = JSON.stringify([request.instrumentId, request.sessions, request.throughSessionDate])
+    const pending = this.pending.get(key)
+    if (pending) return pending
+    const load = () => this.loadHistory(request, combined)
+    const locks = globalThis.navigator?.locks
+    const task = this.revision && locks
+      ? locks.request(JSON.stringify(['Eulerpool', this.revision, request.instrumentId]), { signal: combined }, load)
+      : load()
+    this.pending.set(key, task)
+    try { return await task }
+    finally { if (this.pending.get(key) === task) this.pending.delete(key) }
+  }
+
+  private async loadHistory(request: DailyHistoryRequest, signal: AbortSignal) {
+    const { instrumentId, sessions } = request
+    const stored = await this.readCache([request])
+    signal.throwIfAborted()
+    const memory = this.histories.get(instrumentId)
+    const cached = stored?.snapshots[0] ?? (memory && validSnapshot(memory, request) ? memory : undefined)
+    if (cached && covers(cached, request) && !this.connectionError) return sliceHistory(cached, request)
+    let history: DailyHistory
+    try {
+      history = await this.fetchHistory(request, signal)
+      signal.throwIfAborted()
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof MarketDataError && ['authentication', 'notEntitled'].includes(error.code)) {
+        this.histories.delete(instrumentId)
+        if (this.revision) await historyDatabase.histories.delete([this.revision, instrumentId]).catch(() => {})
+      }
+      if (cached && validSnapshot(cached, request) && error instanceof MarketDataError &&
+        ['network', 'rateLimited', 'invalidResponse', 'unavailable'].includes(error.code)) {
+        return { ...sliceHistory(cached, request), stale: true, refreshError: error }
+      }
+      throw error
+    }
+    const snapshot = { history, sessions, checkedShortEod: true }
+    this.histories.set(instrumentId, snapshot)
+    if (this.histories.size > maximumHistories) this.histories.delete(this.histories.keys().next().value!)
+    if (stored) {
+      try { await saveSnapshot(stored.version, stored.scope, snapshot) }
+      catch { /* Keep the successful response in memory if IndexedDB is full. */ }
+    }
+    signal.throwIfAborted()
+    return history
+  }
+
+  private async fetchHistory(request: DailyHistoryRequest, signal: AbortSignal): Promise<DailyHistory> {
     const from = new Date(Date.parse(request.throughSessionDate) - Math.ceil(request.sessions * 1.8) * 86400000).toISOString().slice(0, 10)
     const params = new URLSearchParams({ from, to: request.throughSessionDate, limit: String(Math.max(request.sessions + 50, 550)) })
     let history: DailyHistory
@@ -269,13 +361,15 @@ export class EulerpoolSearch implements MarketDataSource {
         if (!metadata || metadata.currency !== currency || metadata.mic !== mic) throw new MarketDataError('unavailable')
       }
       // The separate global EOD feed can be newer than the global prices or ETF quote feeds.
-      // Prefer a complete daily series; never mix different endpoints' price histories.
+      // A recent IPO can have fewer than 200 sessions even with complete coverage.
+      // The ETF chart can offer more depth, so keep its existing minimum.
       const eodExchange = ['NASDAQ', 'NYSE', 'ARCA'].includes(code) ? 'US' : code
+      const minimum = Math.min(200, request.sessions)
       let preferred: DailyHistory | undefined
       if (currency !== 'GBP' && currency !== 'GBX') {
         try {
           const eod = await this.request(`market/global/eod/${encodeURIComponent(eodExchange)}/${encodeURIComponent(ticker)}?${params}`, signal)
-          if (rows(eod).length >= Math.min(200, request.sessions)) {
+          if (rows(eod).length >= (europeanEtf ? minimum : 1)) {
             const splits = await this.request(splitPath, signal, false, 86400000)
             preferred = normalizeEodHistory(eod, splits, request, eodExchange, ticker, symbol, currency)
           }
@@ -284,7 +378,6 @@ export class EulerpoolSearch implements MarketDataSource {
           if (!(error instanceof MarketDataError) || !['unavailable', 'invalidResponse', 'notEntitled'].includes(error.code)) throw error
         }
       }
-      const minimum = Math.min(200, request.sessions)
       if (europeanEtf && (!preferred || preferred.prices.length < minimum || preferred.stale)) {
         try {
           const chartQuery = new URLSearchParams({ resolution: 'D', from: String(Date.parse(from) / 1000), to: String((Date.parse(request.throughSessionDate) + 86400000) / 1000 - 1) })
@@ -295,7 +388,8 @@ export class EulerpoolSearch implements MarketDataSource {
           if (!(error instanceof MarketDataError) || !['unavailable', 'invalidResponse', 'notEntitled'].includes(error.code)) throw error
         }
       }
-      if (preferred && preferred.prices.length >= minimum && !preferred.stale) {
+      if (preferred && !preferred.stale && (preferred.prices.length >= minimum ||
+        (!europeanEtf && preferred.prices.at(-1)?.sessionDate === request.throughSessionDate))) {
         history = preferred
       } else {
         try {
@@ -309,15 +403,19 @@ export class EulerpoolSearch implements MarketDataSource {
             const splits = await this.request(splitPath, signal, false, 86400000)
             fallback = normalizeStockHistory(data, splits, request, symbol, currency)
           }
-          history = preferred && preferred.prices.length >= minimum && (fallback.prices.length < minimum || preferred.prices.at(-1)!.sessionDate >= fallback.prices.at(-1)!.sessionDate) ? preferred : fallback
+          history = fallback
+          if (preferred) {
+            const enough = preferred.prices.length >= minimum
+            const newer = preferred.prices.at(-1)!.sessionDate >= fallback.prices.at(-1)!.sessionDate
+            if (fallback.prices.length < minimum ? enough || newer : enough && newer) history = preferred
+          }
         } catch (error) {
           signal?.throwIfAborted()
-          if (!preferred || preferred.prices.length < minimum || !(error instanceof MarketDataError) || !['unavailable', 'invalidResponse', 'notEntitled'].includes(error.code)) throw error
+          if (!preferred || (europeanEtf && preferred.prices.length < minimum) || !(error instanceof MarketDataError) || !['unavailable', 'invalidResponse', 'notEntitled'].includes(error.code)) throw error
           history = preferred
         }
       }
     }
-    this.histories.set(request.instrumentId, { history, sessions: request.sessions })
     return history
   }
 }

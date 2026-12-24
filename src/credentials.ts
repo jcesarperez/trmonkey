@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import { resetHistoryCache } from './historyCache'
 
 export interface Credential { id: 'eulerpool'; revision: string; key: string }
 
@@ -17,8 +18,8 @@ export const readCredential = () => database.credentials.get('eulerpool')
 
 // Compare revisions in the same transaction so an older tab cannot overwrite
 // or remove a credential configured by another tab while validation was pending.
-export function replaceCredential(expected: string | undefined, next?: Credential) {
-  return database.transaction('rw', database.credentials, async () => {
+export async function replaceCredential(expected: string | undefined, next?: Credential) {
+  const updated = await database.transaction('rw', database.credentials, async () => {
     const current = await readCredential()
     if (current?.revision !== expected) return false
     if (next) {
@@ -28,6 +29,9 @@ export function replaceCredential(expected: string | undefined, next?: Credentia
     else await database.credentials.delete('eulerpool')
     return true
   })
+  // The old revision is inaccessible even if the optional cache database fails.
+  if (updated && expected) await resetHistoryCache(expected, true).catch(() => {})
+  return updated
 }
 
 export class CredentialStorageError extends Error {}

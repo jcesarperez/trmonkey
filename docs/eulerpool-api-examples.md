@@ -38,6 +38,8 @@ Also accepts `code`, `name`, and `exchange` filters. Retain the exchange, curren
 
 Global EOD returned completed sessions through December 22 for XNAS Xetra in the real probe. It includes exchange/code, not always currency; currency comes from the verified listing. Use `close` for the established strategy and apply verified splits separately. `adjusted_close` includes distributions. The US route is `market/global/eod/US/AAPL`. Full-depth live validation was previously limited by quota, so use deterministic fixtures in the meantime. [Global EOD reference](https://eulerpool.com/developers/api/market/global/eod).
 
+For a recently listed US stock, a December 24 comparison with the same December 22 cutoff returned 24 EOD sessions through December 22 and 21 global price sessions through December 18. The previous 200-row EOD threshold discarded the newer history. A short stock series reaching the requested date now needs only EOD and split requests. When short EOD coverage ends earlier, compare the fallback series and retain one validated history. The synthetic fixtures in `src/eulerpoolHistory.test.ts` cover both paths.
+
 ## Daily chart fallback
 
 `GET charting/ohlcv/XNAS.DE?resolution=D&from=1797552000&to=1797897600`

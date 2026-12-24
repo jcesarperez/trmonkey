@@ -114,11 +114,11 @@ button { color: inherit; }
 .instrument-select { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; padding: 8px 0; min-width: 0; }
 .instrument-select::after { content: ''; position: absolute; inset: 0; }
 .instrument-select:focus-visible { outline-offset: 0; }
-.instrument-select strong { color: var(--foreground); font-size: 14px; letter-spacing: .1px; }
+.instrument-ticker { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; max-width: 100%; }
+.instrument-select strong { color: var(--foreground); font-size: 14px; letter-spacing: .1px; overflow-wrap: anywhere; }
 .instrument-meta { font-size: 11px; color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
 .instrument-name { max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
-.membership { font-size: 11px; color: var(--muted); line-height: 1.35; }
-.instrument-select .membership { margin-top: 3px; }
+.membership { font-size: 10px; line-height: 1.5; padding: 1px 5px; border-radius: 4px; background: var(--surface); color: var(--muted); }
 .difference { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .difference.positive { color: var(--positive); }
 .difference.negative { color: var(--negative); }
@@ -196,7 +196,7 @@ button { color: inherit; }
   .table-heading { font-size: 11px; min-height: 34px; }
   .instrument-row { min-height: 68px; }
   .instrument-select strong { font-size: 13px; }
-  .instrument-name, .membership, .trend-label, .signal-label { font-size: 11px; }
+  .instrument-name, .trend-label, .signal-label { font-size: 11px; }
   .trend-label { gap: 4px; }
   .trend-dot { width: 8px; height: 8px; }
   .difference { font-size: 12px; }
@@ -220,6 +220,7 @@ button { color: inherit; }
 .provider-settings { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 12px; }
 .provider-settings form { display: grid; gap: 7px; }
 .provider-settings input { min-width: 0; width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--foreground); }
+.attribution { align-self: center; padding-bottom: 6px; font-size: 11px; color: var(--muted); text-decoration: underline; }
 .provider-settings p { color: var(--muted); line-height: 1.4; }
 .user-popover { width: min(280px, calc(100vw - 28px)); max-height: 80dvh; overflow: auto; }
 .search-dropdown .no-results button { margin-top: 7px; color: var(--accent); padding: 5px 0; }
@@ -277,4 +278,10 @@ button { color: inherit; }
   .instrument-grid { grid-template-columns: minmax(0, 1.3fr) minmax(62px, .65fr) minmax(64px, .9fr) minmax(48px, .65fr); grid-template-areas: "identity sma10 trend signal" "identity sma50 trend signal" "identity sma200 trend signal"; column-gap: 8px; row-gap: 3px; padding-block: 7px; }
   .table-heading { line-height: 1.2; }
   .instrument-select { padding-block: 4px; }
+  .instrument-ticker { column-gap: 3px; }
+  .membership { padding-inline: 3px; }
+}
+
+@container (max-width: 460px) {
+  .instrument-grid { grid-template-columns: minmax(0, 1fr) 59px 68px 47px; column-gap: 6px; padding-inline: 8px; }
 }

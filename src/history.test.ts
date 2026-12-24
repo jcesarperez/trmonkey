@@ -38,6 +38,18 @@ test('uses the verified exchange-specific EOD closes through the latest eligible
   expect(() => normalizeEodHistory([{ ...data[0], currency: 'USD' }], [], etf, 'XETRA', 'XNAS', 'XETRA:XNAS', 'EUR')).toThrow('invalidResponse')
 })
 
+test('a short US EOD series can contain newer closes than the global prices feed', () => {
+  const listing = { ...request, instrumentId: 'XNGS:NEW' }
+  const dates = ['2026-12-18', '2026-12-21', '2026-12-22']
+  const eod = dates.map((date, index) => ({ exchange: 'US', code: 'NEW', date, close: 100 + index }))
+  const latest = normalizeEodHistory(eod, [], listing, 'US', 'NEW', 'NASDAQ:NEW', 'USD')
+  const older = normalizeStockHistory([{ symbol: 'NASDAQ:NEW', currency: 'USD', date: dates[0], close: 100 }], [], listing, 'NASDAQ:NEW', 'USD')
+  expect(latest.prices.at(-1)?.sessionDate).toBe('2026-12-22')
+  expect(latest.stale).toBe(false)
+  expect(older.prices.at(-1)?.sessionDate).toBe('2026-12-18')
+  expect(older.stale).toBe(true)
+})
+
 test('normalizes the alternate daily chart candles without changing their currency or date', () => {
   const etf = { ...request, instrumentId: 'XETR:XNAS:etf:EUR' }
   const chart = { t: [1797552000, 1797811200, 1797897600], c: [60.21, 60.24, 59.44], currency: 'EUR' }

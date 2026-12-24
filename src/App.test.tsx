@@ -10,7 +10,7 @@ test('renders the English list-first shell', () => {
   expect(markup).toContain('My instruments')
   const headers = [...markup.matchAll(/role="columnheader"[^>]*>([^<]+)<\/span>/g)].map(match => match[1])
   expect(headers).toEqual(['Instrument', 'vs SMA 10', 'vs SMA 50', 'vs SMA 200', 'Trend', 'Signal'])
-  expect(markup).toContain('Portfolio · Watchlist')
+  expect(markup).toContain('<span class="membership portfolio">Portfolio</span><span class="membership watchlist">Watchlist</span>')
   expect(markup).toContain('class="difference positive"')
   expect(markup).toContain('class="difference negative"')
   expect(markup).not.toContain('has-detail')
@@ -24,11 +24,12 @@ test('real workspace starts without illustrative instruments', () => {
 })
 
 test('renders the Spanish shell and localized accessibility labels', () => {
-  const markup = renderToStaticMarkup(<App initialLanguage="es" initialTheme="dark" />)
+  const markup = renderToStaticMarkup(<App initialLanguage="es" initialTheme="dark" demo />)
   expect(markup).toContain('Tu radar de tendencias')
   expect(markup).toContain('Mis instrumentos')
   expect(markup).toContain('Buscar instrumentos')
   expect(markup).toContain('Filtros y orden')
+  expect(markup).toContain('<span class="membership portfolio">Cartera</span><span class="membership watchlist">Seguimiento</span>')
 })
 
 test('renders the selected theme and translated options', () => {

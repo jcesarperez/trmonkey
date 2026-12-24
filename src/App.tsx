@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { liveQuery } from 'dexie'
 import { collectionDatabase, restoreSavedMetadata, toggleMembership, type SavedInstrument } from './collections'
 import { applyTheme, saveTheme, type Theme } from './theme'
@@ -13,12 +13,9 @@ import { listingIdentity, isShareClass } from './marketData'
 import { useHistoryQueue } from './useHistoryQueue'
 import { calculateTrend } from './trendMetrics'
 import { calculateSignal } from './strategy'
+import { historyDatabase } from './historyCache'
 
 export type { Language } from './messages'
-
-function Membership({ instrument, message }: { instrument: Instrument; message: Messages }) {
-  return <span className="membership">{instrument.collections.map(collection => message[collection]).join(' · ')}</span>
-}
 
 function TrendLabel({ instrument, message }: { instrument: Instrument; message: Messages }) {
   if (!instrument.trend) return <span className="trend-label">{message.missingData}</span>
@@ -34,13 +31,40 @@ function Missing({ message }: { message: Messages }) {
   return <span title={message.missingData} aria-label={message.missingData}>—</span>
 }
 
-function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onConfigure, onRemove, onSetup, onClear }: {
+function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onConfigure, onRemove, onSetup, onInvalidate }: {
   message: Messages; theme: Theme; language: Language
   onTheme: (theme: Theme) => void; onLanguage: (language: Language) => void
-  provider: EulerpoolSearch | null; onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void; onClear: () => void
+  provider: EulerpoolSearch | null; onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void; onInvalidate: () => void
 }) {
   const menu = useRef<HTMLDetailsElement>(null)
   const [changing, setChanging] = useState(false)
+  const [cacheError, setCacheError] = useState(false)
+  const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    if (!provider?.revision) return
+    const revision = provider.revision
+    let generation: string | undefined
+    const subscription = liveQuery(() => historyDatabase.permissions.get(revision)).subscribe({
+      next: version => {
+        if (generation && version && version.generation !== generation) {
+          provider.resetMemory()
+          onInvalidate()
+        }
+        generation = version?.generation
+      },
+      error: () => setCacheError(true),
+    })
+    return () => subscription.unsubscribe()
+  }, [provider, onInvalidate])
+
+  async function updateCache(operation: () => Promise<void>) {
+    setPending(true)
+    setCacheError(false)
+    try { await operation() }
+    catch { setCacheError(true) }
+    finally { setPending(false) }
+  }
 
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -62,11 +86,12 @@ function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onC
     <div className="user-popover">
       <Preferences message={message} theme={theme} language={language} onTheme={onTheme} onLanguage={onLanguage} />
       <div className="provider-settings">
-        <strong>{provider ? `${message.provider} / ${message.connected}` : message.fixture}</strong>
+        <strong>{provider ? `${message.provider} / ${provider.connectionError ? message.connectionUnavailable : message.connected}` : message.fixture}</strong>
         {provider ? <>
           {changing && onConfigure ? <KeyForm message={message} onConfigure={onConfigure} onCancel={() => setChanging(false)} /> : onConfigure && <button className="reset-button" onClick={() => setChanging(true)}>{message.changeKey}</button>}
           {onRemove && !changing && <RemoveKey message={message} onRemove={onRemove} />}
-          <button className="reset-button" onClick={onClear}>{message.clearCache}</button>
+          <button className="reset-button" disabled={pending} onClick={() => void updateCache(() => provider.clear())}>{message.clearCache}</button>
+          {cacheError && <p role="alert">{message.cacheError}</p>}
         </> : onSetup && <button className="reset-button" onClick={onSetup}>{message.configureKey}</button>}
       </div>
     </div>
@@ -143,10 +168,13 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
         {rows.map(instrument => <div role="row" className={'instrument-row instrument-grid' + (selected === instrument.id ? ' selected-row' : '')} key={instrument.id}>
           <div role="cell" className="identity-column"><button className="instrument-select" aria-pressed={selected === instrument.id}
             onClick={event => onSelect(instrument.id, event.currentTarget)}>
-            <strong>{instrument.ticker}</strong>{instrument.name && <span className="instrument-name">{instrument.name}</span>}
+            <span className="instrument-ticker">
+              <strong>{instrument.ticker}</strong>
+              {instrument.collections.map(collection => <span className={`membership ${collection}`} key={collection}>{message[collection]}</span>)}
+            </span>
+            {instrument.name && <span className="instrument-name">{instrument.name}</span>}
             <span className="instrument-meta">{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic, instrument.source, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}</span>
             {isShareClass(instrument.id) && instrument.price !== undefined && <span className="instrument-meta">{smaNumber.format(instrument.price)} {instrument.currency} · {instrument.calculationDate}</span>}
-            <Membership instrument={instrument} message={message} />
           </button></div>
           {periods.map(period => {
             const difference = period === 10 ? instrument.difference10 : period === 50 ? instrument.difference : instrument.difference200
@@ -206,16 +234,21 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
         </div>
         {saveError && <p role="alert">{message.saveError}</p>}
       </section>
-      {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : error ? <div role="alert" className="no-results"><p>{isShareClass(instrument.id) && error instanceof Error && error.message === 'unavailable' ? message.navUnavailable : errorText(error, message)}</p><button className="reset-button" onClick={onRetry}>{message.retry}</button></div> : instrument.history ? <>
+      {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : instrument.history ? <>
         <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} source={instrument.source} nav={instrument.priceBasis === 'nav'} />
         {!illustrative && <p className="signal-rules">{stale && (isShareClass(instrument.id) ? message.staleNav : message.staleHistory) + ' '}{instrument.priceBasis === 'nav' ? message.navCoverage : instrument.priceBasis === 'providerQuote' ? message.quoteCoverage : message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory} {instrument.sourceUrl && <a href={instrument.sourceUrl} target="_blank" rel="noopener noreferrer">{message.originalSource}</a>}</p>}
-      </> : <p className="no-results">{message.noHistory}</p>}
+      </> : !error && <p className="no-results">{message.noHistory}</p>}
+      {Boolean(error) && <div role="alert" className="no-results">
+        <p>{!instrument.history && isShareClass(instrument.id) && error instanceof Error && error.message === 'unavailable' ? message.navUnavailable : errorText(error, message)}</p>
+        <button className="reset-button" onClick={onRetry}>{message.retry}</button>
+      </div>}
       <p className="signal-rules">{instrument.strategy?.sessionDate && `${instrument.strategy.sessionDate} · `}{message[instrument.strategy?.rule ?? "signalPending"]}</p>
     </div>
   </>
 }
 
-export function App({ initialLanguage, initialTheme, demo = false, demoMode = false, initialProvider: provider = null, onConfigure, onRemove, onSetup, onLanguageChange, onThemeChange }: {
+export function App({ initialLanguage, initialTheme, demo = false, demoMode = false, initialProvider: provider = null, onConfigure, onRemove, onSetup, onLanguageChange, onThemeChange, onReconnect }: {
+  onReconnect?: () => void
   initialLanguage: Language; initialTheme: Theme; demo?: boolean; demoMode?: boolean; initialProvider?: EulerpoolSearch | null
   onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void
   onLanguageChange?: (language: Language) => void; onThemeChange?: (theme: Theme) => void
@@ -261,7 +294,7 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
     const history = results[instrument.id]?.history
     if (!history) return instrument
     const metrics = calculateTrend(history.prices, history.missingSessions)
-    return { ...instrument, currency: history.currency, source: history.source, sourceUrl: history.sourceUrl, priceBasis: history.priceBasis, stale: history.stale, history: history.prices, missingSessions: history.missingSessions, ...metrics, strategy: calculateSignal(metrics) }
+    return { ...instrument, currency: history.currency, source: history.source, sourceUrl: history.sourceUrl, priceBasis: history.priceBasis, stale: history.stale || Boolean(provider?.connectionError), history: history.prices, missingSessions: history.missingSessions, ...metrics, strategy: calculateSignal(metrics) }
   })
   const detail = instruments.find(instrument => instrument.id === detailTicker)
   const currentResponse = selected ? results[selected] : undefined
@@ -341,18 +374,17 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
     select(metadata.id)
   }
 
-  function clearProviderData(connected = Boolean(provider)) {
-    provider?.clear()
+  const clearProviderData = useCallback(() => {
     setSearchVersion(value => value + 1)
     setInstruments(current => current.flatMap(item => {
       const fixture = demo ? demoInstruments.find(example => example.id === item.id) : undefined
-      if (fixture && !connected) return [{ ...fixture, collections: item.collections }]
+      if (fixture && !provider) return [{ ...fixture, collections: item.collections }]
       if (fixture) return [{ id: fixture.id, ticker: fixture.ticker, mic: fixture.mic, name: fixture.name,
         exchange: fixture.exchange, currency: fixture.currency, type: fixture.type, collections: item.collections }]
       return item.collections.length ? [{ id: item.id, ticker: item.ticker, mic: item.mic, collections: item.collections }] : []
     }))
     close()
-  }
+  }, [provider, demo])
 
   function close() {
     restoreFocus.current = true
@@ -389,9 +421,10 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
           setTheme(next)
           saveTheme(next)
           onThemeChange?.(next)
-        }} onLanguage={next => { setLanguage(next); onLanguageChange?.(next) }} provider={provider} onConfigure={onConfigure} onRemove={onRemove} onSetup={onSetup} onClear={() => clearProviderData()} />
+        }} onLanguage={next => { setLanguage(next); onLanguageChange?.(next) }} provider={provider} onConfigure={onConfigure} onRemove={onRemove} onSetup={onSetup} onInvalidate={clearProviderData} />
       </div>
     </header>
+    {provider?.connectionError && <div className="demo-notice" role="alert"><span>{errorText(provider.connectionError, message)}</span><button className="reset-button" onClick={onReconnect}>{message.retry}</button></div>}
     {demoMode && <div className="demo-notice" role="status"><span>{message.demoWarning}</span>{onSetup && <button className="reset-button" onClick={onSetup}>{message.configureKey}</button>}</div>}
     <div className={'workspace' + (selected ? ' has-detail' : '') + (expanded ? ' expanded' : '')}>
       <section className="panel list-panel" aria-label={message.myInstruments}>
@@ -400,9 +433,10 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
       </section>
       <section className="panel detail-panel" inert={!selected} aria-hidden={!selected}>
         {detail && <InstrumentDetail key={detail.id} instrument={detail} message={message} language={language} theme={theme} expanded={expanded}
-          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error} onRetry={retrySelected} illustrative={(demo || demoMode) && !provider} stale={Boolean(results[detail.id]?.history?.stale)}
+          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error ?? (provider?.connectionError ? undefined : currentResponse?.history?.refreshError)} onRetry={retrySelected} illustrative={(demo || demoMode) && !provider} stale={Boolean(detail.stale)}
           onExpand={() => setExpanded(value => !value)} onClose={close} onCollection={toggleCollection} backRef={backRef} saving={saving || (!demo && listStatus !== 'ready')} saveError={saveError} />}
       </section>
     </div>
+    {provider && <a className="attribution" href="https://eulerpool.com/" target="_blank" rel="noopener noreferrer">{message.attribution}</a>}
   </main>
 }

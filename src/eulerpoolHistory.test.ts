@@ -10,6 +10,41 @@ const eod = days.map((date, index) => ({ exchange: 'XETRA', code: 'XNAS', date, 
 const chart = { currency: 'EUR', t: days.map(date => Date.parse(date) / 1000), c: eod.map(row => row.close) }
 const request = { instrumentId: 'XETR:XNAS:etf:EUR', sessions: 500, throughSessionDate }
 
+test('uses short US EOD history through the requested date with only prices and splits', async () => {
+  const provider = new EulerpoolSearch('fixture-key')
+  const stock = { ...request, instrumentId: 'XNGS:NEW' }
+  const prices = days.slice(0, 24).map((date, index) => ({ exchange: 'US', code: 'NEW', date, close: 100 + index }))
+  const mock = vi.spyOn(provider as unknown as { request(path: string): Promise<unknown> }, 'request').mockImplementation(async path => {
+    if (path.startsWith('market/global/eod/US/NEW?')) return prices
+    if (path.startsWith('market/global/splits?')) return [{ symbol: 'NASDAQ:NEW', currency: 'USD', execution_date: throughSessionDate, factor: 2 }]
+    throw new Error('Unexpected request: ' + path)
+  })
+  try {
+    const history = await provider.dailyHistory(stock)
+    expect(history.prices).toHaveLength(24)
+    expect(history.prices.at(-1)).toEqual({ sessionDate: throughSessionDate, close: 100 })
+    expect(history.prices.at(-2)?.close).toBe(50.5)
+    expect(history.stale).toBe(false)
+    expect(mock).toHaveBeenCalledTimes(2)
+  } finally { provider.disconnect() }
+})
+
+test('compares short feeds when EOD is behind and keeps the newer complete series', async () => {
+  const provider = new EulerpoolSearch('fixture-key')
+  const stock = { ...request, instrumentId: 'XNGS:NEW' }
+  const mock = vi.spyOn(provider as unknown as { request(path: string): Promise<unknown> }, 'request').mockImplementation(async path => {
+    if (path.startsWith('market/global/eod/US/NEW?')) return [{ exchange: 'US', code: 'NEW', date: days[1], close: 100 }]
+    if (path.startsWith('market/global/prices/')) return [{ symbol: 'NASDAQ:NEW', currency: 'USD', date: days[4], close: 90 }]
+    if (path.startsWith('market/global/splits?')) return []
+    throw new Error('Unexpected request: ' + path)
+  })
+  try {
+    const history = await provider.dailyHistory(stock)
+    expect(history.prices).toEqual([{ sessionDate: days[1], close: 100 }])
+    expect(mock).toHaveBeenCalledWith(expect.stringContaining('market/global/prices/'), expect.anything())
+  } finally { provider.disconnect() }
+})
+
 test('loads recent daily ETF prices from global EOD rather than the stale legacy quotes', async () => {
   const provider = new EulerpoolSearch('fixture-key')
   const mock = vi.spyOn(provider as unknown as { request(path: string): Promise<unknown> }, 'request').mockImplementation(async path => {

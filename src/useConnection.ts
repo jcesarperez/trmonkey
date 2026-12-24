@@ -3,6 +3,7 @@ import { liveQuery } from 'dexie'
 import { CredentialStorageError, readCredential, replaceCredential, type Credential } from './credentials'
 import { EulerpoolSearch } from './instrumentSearch'
 import { MarketDataError } from './marketData'
+import { hasCachedHistory } from './historyCache'
 
 type Connection = { revision: string; provider?: EulerpoolSearch; error?: unknown }
 
@@ -35,7 +36,7 @@ export function useConnection() {
     const ready = validated.current?.revision === record.revision ? validated.current.provider : undefined
     if (!ready) validated.current?.provider.disconnect()
     validated.current = undefined
-    const provider = ready ?? new EulerpoolSearch(record.key)
+    const provider = ready ?? new EulerpoolSearch(record.key, record.revision)
 
     async function invalidate(error: unknown) {
       if (!active) return
@@ -55,13 +56,27 @@ export function useConnection() {
       setAttempt(value => value + 1)
     }
     async function restore() {
+      const cached = !ready && await hasCachedHistory(record.revision).catch(() => false)
+      if (!active) return
       try {
-        if (!ready) await provider.validate()
+        if (!ready) {
+          const validation = provider.validate()
+          // The saved account can show its own retained prices while validation runs.
+          if (cached) setConnection({ revision: record.revision, provider })
+          await validation
+        }
         if (active) { setNotice(undefined); setConnection({ revision: record.revision, provider }) }
       } catch (error) {
         if (!active) return
-        if (error instanceof MarketDataError && error.code === 'authentication') await invalidate(error)
-        else setConnection({ revision: record.revision, error })
+        if (error instanceof MarketDataError && error.code === 'authentication') {
+          await invalidate(error)
+        } else if (cached && error instanceof MarketDataError && ['network', 'rateLimited'].includes(error.code)) {
+          provider.connectionError = error
+          setConnection({ revision: record.revision, provider, error })
+        } else {
+          provider.disconnect()
+          setConnection({ revision: record.revision, error })
+        }
       }
     }
     void restore()
@@ -72,7 +87,7 @@ export function useConnection() {
     if (configuring.current) throw new CredentialStorageError()
     configuring.current = true
     const record: Credential = { id: 'eulerpool', revision: crypto.randomUUID(), key }
-    const provider = new EulerpoolSearch(key)
+    const provider = new EulerpoolSearch(key, record.revision)
     try {
       await provider.validate()
       validated.current = { revision: record.revision, provider }

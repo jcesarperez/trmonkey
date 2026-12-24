@@ -8,8 +8,9 @@ import { readCredential, replaceCredential, CredentialStorageError } from './cre
 import { MarketDataError } from './marketData'
 import { useConnection } from './useConnection'
 import { toggleMembership, collectionDatabase } from './collections'
+import * as historyCache from './historyCache'
 
-const validation = vi.hoisted(() => ({ failures: new Map<string, unknown>(), calls: [] as string[] }))
+const validation = vi.hoisted(() => ({ failures: new Map<string, unknown>(), calls: [] as string[], pending: undefined as Promise<void> | undefined }))
 vi.mock('./instrumentSearch', () => ({
   EulerpoolSearch: class {
     onAuthenticationFailure?: () => void
@@ -17,6 +18,7 @@ vi.mock('./instrumentSearch', () => ({
     constructor(readonly key: string) {}
     async validate() {
       validation.calls.push(this.key)
+      await validation.pending
       if (validation.failures.has(this.key)) throw validation.failures.get(this.key)
     }
   },
@@ -48,12 +50,14 @@ async function until(assertion: () => void) {
 beforeEach(async () => {
   validation.calls.length = 0
   validation.failures.clear()
+  validation.pending = undefined
   const prior = await readCredential()
   await replaceCredential(prior?.revision)
   await collectionDatabase.instruments.clear()
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   for (const root of roots) await act(async () => root.unmount())
   roots.clear()
 })
@@ -135,6 +139,21 @@ test('a stale revision cannot delete or replace another tab’s newer key', asyn
   expect(await replaceCredential(first.revision)).toBe(false)
   expect(await replaceCredential(first.revision, first)).toBe(false)
   expect(await readCredential()).toEqual(next)
+})
+
+test('allows cached startup during validation and keeps the saved account available on a transient failure', async () => {
+  const revision = 'cached'
+  await replaceCredential(undefined, { id: 'eulerpool', revision, key: 'fixture-saved' })
+  vi.spyOn(historyCache, 'hasCachedHistory').mockResolvedValue(true)
+  let release!: () => void
+  validation.pending = new Promise<void>(resolve => { release = resolve })
+  validation.failures.set('fixture-saved', new MarketDataError('rateLimited', 60))
+  const app = await mountConnection()
+  await until(() => expect(app.current.provider).toBeDefined())
+  expect(app.current.error).toBeUndefined()
+  await act(async () => release())
+  await until(() => expect(app.current.provider?.connectionError).toMatchObject({ code: 'rateLimited' }))
+  expect(app.current.stored).toBe(true)
 })
 
 

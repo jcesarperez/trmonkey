@@ -36,7 +36,7 @@ Also accepts `code`, `name`, and `exchange` filters. Retain the exchange, curren
 ]
 ```
 
-Global EOD returned completed sessions through December 22 for XNAS Xetra in the real probe. It includes exchange/code, not always currency; currency comes from the verified listing. Use `close` for the established strategy and apply verified splits separately. `adjusted_close` includes distributions. The US route is `market/global/eod/US/AAPL`. Full-depth live validation was previously limited by quota, so use deterministic fixtures in the meantime. [Global EOD reference](https://eulerpool.com/developers/api/market/global/eod).
+Global EOD returned completed sessions through December 22 for XNAS Xetra in the real probe. It includes exchange/code, not always currency; currency comes from the verified listing. Use `close` for the established strategy and apply verified splits separately. `adjusted_close` includes distributions. The US route is `market/global/eod/US/AAPL`. On December 24 the full-window test returned 500 usable AAPL sessions and only seven XNAS EOD rows. See the [browser verification](market-data-contract.md#free-account-browser-verification-december-24-2026). [Global EOD reference](https://eulerpool.com/developers/api/market/global/eod).
 
 For a recently listed US stock, a December 24 comparison with the same December 22 cutoff returned 24 EOD sessions through December 22 and 21 global price sessions through December 18. The previous 200-row EOD threshold discarded the newer history. A short stock series reaching the requested date now needs only EOD and split requests. When short EOD coverage ends earlier, compare the fallback series and retain one validated history. The synthetic fixtures in `src/eulerpoolHistory.test.ts` cover both paths.
 
@@ -49,6 +49,8 @@ For a recently listed US stock, a December 24 comparison with the same December 
 ```
 
 Dates are Unix seconds. Validate matching array lengths and currency. This alternative also returned the December 22 close in the live test. The vendor does not specify the historical adjustment policy for this series. Never splice independently sourced series into one SMA calculation.
+
+The London chart for `XNAQ.L` returned `currency: "GBP"` and 625 daily points for the 900-day window. For a listing in pence, require `GBX` or `GBp` and reject `GBP`. The London fixtures in `src/eulerpoolHistory.test.ts` exercise both outcomes.
 
 ## Legacy ETF quote fallback
 

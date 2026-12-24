@@ -51,7 +51,7 @@ export const messages = {
     checkingKey: 'Comprobando tu conexión guardada…', connectionUnavailable: 'Conexión no disponible', changeKey: 'Cambiar clave API', removeKey: 'Eliminar clave API', cancel: 'Cancelar',
     removeKeyConfirm: '¿Eliminar la clave guardada y desconectar? Se conservarán tu cartera y seguimiento.', credentialStorageError: 'No se pudo acceder al almacenamiento local de la clave o actualizarlo. Inténtalo de nuevo.',
     clearCache: 'Borrar datos del proveedor', noHistory: 'El histórico y el análisis no están disponibles.', authentication: 'Clave API inválida o ausente. Comprueba la conexión.',
-    cacheError: 'No se pudo actualizar el almacenamiento local de precios. Vuelve a intentarlo.', attribution: 'Datos de Eulerpool',
+    cacheError: 'No se pudo actualizar el almacenamiento local de precios. Vuelve a intentarlo.', attribution: 'Data by Eulerpool',
     notEntitled: 'Tu cuenta no tiene acceso.', rateLimited: 'Cuota del proveedor agotada. Vuelve a intentarlo en', unavailable: 'Los datos solicitados no están disponibles temporalmente.',
     staleNav: 'La última valoración puede estar retrasada.', originalSource: 'Fuente original', navUnavailable: 'Eulerpool no dispone de histórico de valor liquidativo para esta clase. Selecciona una cotización por bolsa si está disponible.', quoteCoverage: 'Cotizaciones diarias por bolsa. Política de ajustes históricos sin verificar.',
     network: 'No se puede conectar con el proveedor de datos. Comprueba tu conexión.', invalidResponse: 'Respuesta inesperada del proveedor.',

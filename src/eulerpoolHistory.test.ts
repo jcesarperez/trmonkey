@@ -80,3 +80,27 @@ test('falls back to the full daily chart series when global EOD has insufficient
     expect(mock).toHaveBeenCalledTimes(3)
   } finally { provider.disconnect() }
 })
+
+test.each(['GBP', 'GBX'])('uses only explicitly denominated London ETF prices for %s', async currency => {
+  const provider = new EulerpoolSearch('fixture-key')
+  const london = { ...request, instrumentId: `XLON:XNAQ:etf:${currency}` }
+  const mock = vi.spyOn(provider as unknown as { request(path: string): Promise<unknown> }, 'request').mockImplementation(async path => {
+    if (path.startsWith('market/global/tickers?')) return [{ ...metadata, exchange: 'LSE', venue: 'LSE', code: 'XNAQ', currency }]
+    if (path.startsWith('charting/ohlcv/XNAQ.L?')) return { ...chart, currency: 'GBP', c: days.map(() => 50) }
+    if (path.startsWith('market/global/prices/LSE%3AXNAQ?')) return []
+    throw new Error('Unexpected request: ' + path)
+  })
+  try {
+    await provider.search(metadata.isin)
+    if (currency === 'GBP') {
+      const history = await provider.dailyHistory(london)
+      expect(history.prices).toHaveLength(500)
+      expect(history.prices.at(-1)?.close).toBe(50)
+      expect(history).toMatchObject({ priceBasis: 'providerQuote', currency: 'GBP' })
+      expect(mock).toHaveBeenCalledTimes(2)
+    } else {
+      await expect(provider.dailyHistory(london)).rejects.toMatchObject({ code: 'unavailable' })
+      expect(mock).toHaveBeenCalledTimes(3)
+    }
+  } finally { provider.disconnect() }
+})

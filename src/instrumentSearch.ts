@@ -355,7 +355,8 @@ export class EulerpoolSearch implements MarketDataSource {
       const symbol = `${code}:${ticker}`
       if (type === 'mutualFund') throw new MarketDataError('unavailable')
       const splitPath = 'market/global/splits?' + new URLSearchParams({ symbol, from, to: request.throughSessionDate, limit: '100' })
-      const europeanEtf = type === 'etf' && exchanges[code].suffix && currency !== 'GBP' && currency !== 'GBX'
+      const europeanEtf = type === 'etf' && Boolean(exchanges[code].suffix)
+      const requiresCurrency = currency === 'GBP' || currency === 'GBX'
       if (europeanEtf) {
         const metadata = this.metadata.get(request.instrumentId) ?? (await this.lookup(new URLSearchParams({ code: ticker, exchange: code, limit: '100' }), signal)).find(item => item.id === request.instrumentId)
         if (!metadata || metadata.currency !== currency || metadata.mic !== mic) throw new MarketDataError('unavailable')
@@ -366,7 +367,7 @@ export class EulerpoolSearch implements MarketDataSource {
       const eodExchange = ['NASDAQ', 'NYSE', 'ARCA'].includes(code) ? 'US' : code
       const minimum = Math.min(200, request.sessions)
       let preferred: DailyHistory | undefined
-      if (currency !== 'GBP' && currency !== 'GBX') {
+      if (!requiresCurrency) {
         try {
           const eod = await this.request(`market/global/eod/${encodeURIComponent(eodExchange)}/${encodeURIComponent(ticker)}?${params}`, signal)
           if (rows(eod).length >= (europeanEtf ? minimum : 1)) {
@@ -394,7 +395,7 @@ export class EulerpoolSearch implements MarketDataSource {
       } else {
         try {
           let fallback: DailyHistory
-          if (europeanEtf) {
+          if (europeanEtf && !requiresCurrency) {
             const query = new URLSearchParams({ startdate: String(Date.parse(from)), enddate: String(Date.parse(request.throughSessionDate) + 86400000 - 1) })
             fallback = normalizeEtfQuotes(await this.request(`etf/quotes/${encodeURIComponent(ticker + exchanges[code].suffix)}?${query}`, signal), request, currency)
           } else {

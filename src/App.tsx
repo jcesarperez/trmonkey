@@ -8,6 +8,7 @@ import { PriceChart } from './PriceChart'
 import { Search, errorText } from './Search'
 import { KeyForm, Preferences, RemoveKey } from './CredentialControls'
 import { QuotaPanel } from './QuotaPanel'
+import { About } from './About'
 import { fixtureListings, fixtureSearch, EulerpoolSearch } from './instrumentSearch'
 import type { InstrumentMetadata } from './marketData'
 import { listingIdentity, isShareClass } from './marketData'
@@ -260,9 +261,9 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
   </>
 }
 
-export function App({ initialLanguage, initialTheme, demo = false, demoMode = false, initialProvider: provider = null, onConfigure, onRemove, onSetup, onLanguageChange, onThemeChange, onReconnect }: {
+export function App({ initialLanguage, initialTheme, demo = false, initialProvider: provider = null, onConfigure, onRemove, onSetup, onLanguageChange, onThemeChange, onReconnect }: {
   onReconnect?: () => void
-  initialLanguage: Language; initialTheme: Theme; demo?: boolean; demoMode?: boolean; initialProvider?: EulerpoolSearch | null
+  initialLanguage: Language; initialTheme: Theme; demo?: boolean; initialProvider?: EulerpoolSearch | null
   onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void
   onLanguageChange?: (language: Language) => void; onThemeChange?: (theme: Theme) => void
 }) {
@@ -293,7 +294,6 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
       const reference = fixtureListings.find(instrument => instrument.id === item.id)
       const instrument = {
         ...(!isShareClass(item.id) && listingIdentity(item.id).type ? listingIdentity(item.id) : undefined),
-        ...(!provider ? (demoMode ? demoInstruments : fixtureListings).find(example => example.id === item.id) : undefined),
         ...discovered.find(example => example.id === item.id),
         ...item,
         source: item.source === 'Eulerpool' ? item.source : undefined,
@@ -381,7 +381,7 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
     setInstruments(current => {
       const existing = current.find(item => item.id === metadata.id)
       if (!provider && existing) return current
-      const next = { ...(demoMode ? demoInstruments.find(item => item.id === metadata.id) : undefined), ...metadata, collections: existing?.collections ?? [] }
+      const next = { ...metadata, collections: existing?.collections ?? [] }
       return existing ? current.map(item => item.id === metadata.id ? next : item) : [...current, next]
     })
     select(metadata.id)
@@ -441,18 +441,21 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
       <span>{provider.connectionError.code === 'rateLimited' ? message.quotaConnection : errorText(provider.connectionError, message)}</span>
       <button className="reset-button" onClick={onReconnect}>{message.retry}</button>
     </div>}
-    {demoMode && <div className="demo-notice" role="status"><span>{message.demoWarning}</span>{onSetup && <button className="reset-button" onClick={onSetup}>{message.configureKey}</button>}</div>}
+    {demo && onSetup && <div className="demo-notice" role="status"><span>{message.demoWarning}</span><button className="reset-button" onClick={onSetup}>{message.configureKey}</button></div>}
     <div className={'workspace' + (selected ? ' has-detail' : '') + (expanded ? ' expanded' : '')}>
       <section className="panel list-panel" aria-label={message.myInstruments}>
-        <InstrumentList instruments={instruments} selected={detailTicker} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} demo={(demo || demoMode) && !provider}
+        <InstrumentList instruments={instruments} selected={detailTicker} options={options} onOptions={setOptions} onSelect={select} message={message} language={language} demo={demo && !provider}
           historyLoading={queue.loading} loading={!demo && listStatus === 'loading'} error={!demo && listStatus === 'error'} onRetry={() => setListAttempt(value => value + 1)} onDiscover={() => searchRef.current?.querySelector('input')?.focus()} />
       </section>
       <section className="panel detail-panel" inert={!selected} aria-hidden={!selected}>
         {detail && <InstrumentDetail key={detail.id} instrument={detail} message={message} language={language} theme={theme} expanded={expanded}
-          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error ?? (provider?.connectionError ? undefined : currentResponse?.history?.refreshError)} onRetry={retrySelected} illustrative={(demo || demoMode) && !provider} stale={Boolean(detail.stale)}
+          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error ?? (provider?.connectionError ? undefined : currentResponse?.history?.refreshError)} onRetry={retrySelected} illustrative={demo && !provider} stale={Boolean(detail.stale)}
           onExpand={() => setExpanded(value => !value)} onClose={close} onCollection={toggleCollection} backRef={backRef} saving={saving || (!demo && listStatus !== 'ready')} saveError={saveError} />}
       </section>
     </div>
-    {provider && <a className="attribution" href="https://eulerpool.com/" target="_blank" rel="noopener noreferrer">{message.attribution}</a>}
+    <footer className="app-footer">
+      <About message={message} />
+      {provider && <a className="attribution" href="https://eulerpool.com/" target="_blank" rel="noopener noreferrer">{message.attribution}</a>}
+    </footer>
   </main>
 }

@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import { App } from './App'
+import { ConnectionApp } from './ConnectionApp'
 import { collectionDatabase, toggleMembership } from './collections'
 import { EulerpoolSearch } from './instrumentSearch'
 import { MarketDataError, type DailyHistoryRequest } from './marketData'
@@ -25,6 +26,29 @@ async function until(assertion: () => void) {
   }
   assertion()
 }
+
+test('the welcome demo shows examples and keeps changes out of saved collections', async () => {
+  await collectionDatabase.instruments.clear()
+  await toggleMembership(demoInstruments[0], 'portfolio')
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<ConnectionApp initialLanguage="en" initialTheme="light" />))
+    await until(() => expect(container.textContent).toContain(messages.en.exploreDemo))
+    await act(async () => container.querySelector<HTMLButtonElement>('.demo-choice button')!.click())
+    expect(container.textContent).toContain(messages.en.demoWarning)
+    expect(container.querySelectorAll('.instrument-row').length).toBeGreaterThan(1)
+    const row = [...container.querySelectorAll('.instrument-row')].find(item => item.textContent?.includes('NVDA'))
+    await act(async () => row!.querySelector('button')!.click())
+    const portfolio = container.querySelector<HTMLButtonElement>('.collection-button')!
+    await act(async () => portfolio.click())
+    expect(portfolio.getAttribute('aria-pressed')).toBe('false')
+    expect((await collectionDatabase.instruments.get(demoInstruments[0].id))?.collections).toEqual(['portfolio'])
+  } finally {
+    await act(async () => root.unmount())
+    await collectionDatabase.instruments.clear()
+  }
+})
 
 test('loads saved listing and NAV metrics before detail is opened, continuing past an unavailable listing', async () => {
   await collectionDatabase.instruments.clear()

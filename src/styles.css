@@ -156,7 +156,7 @@ button { color: inherit; }
 .collection-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .collection-button { border: 1px solid var(--border); border-radius: 5px; padding: 6px 9px; font-size: 12px; color: var(--muted); }
 .collection-button.included { color: var(--accent); border-color: var(--accent); }
-.chart-section { flex: 1; min-height: 250px; display: flex; flex-direction: column; padding-top: 16px; }
+.chart-section { flex: 1; min-height: min-content; display: flex; flex-direction: column; padding-top: 16px; }
 .chart-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 10px; }
 .chart-heading h3 { font-size: 13px; font-weight: 600; }
 .chart-heading > span { color: var(--muted); font-size: 11px; }
@@ -164,7 +164,7 @@ button { color: inherit; }
 .chart-ranges button { min-width: 39px; min-height: 28px; padding: 4px 10px; border: 1px solid transparent; border-radius: 5px; font-size: 12px; color: var(--muted); }
 .chart-ranges button:hover { background: var(--hover); }
 .chart-ranges button[aria-pressed='true'] { background: var(--selected); border-color: var(--border); color: var(--accent); font-weight: 600; }
-.price-chart { flex: 1; min-height: 190px; width: 100%; position: relative; }
+.price-chart { flex: 1; min-height: 190px; width: 100%; position: relative; contain: size; }
 .chart-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; color: var(--muted); font-size: 11px; padding: 12px 0 8px; }
 .chart-legend span { display: flex; align-items: center; gap: 5px; }
 .chart-legend i { width: 15px; height: 2px; }
@@ -213,6 +213,7 @@ button { color: inherit; }
   .chart-section { padding-top: 12px; }
   .chart-ranges { gap: 3px; }
   .chart-ranges button { min-height: 32px; padding: 4px 8px; }
+  .price-chart { min-height: 150px; }
   .chart-legend { gap: 10px; }
   .search-dropdown button { padding: 9px; }
 }
@@ -235,7 +236,43 @@ button { color: inherit; }
 .quota .quota-warning { color: var(--negative); font-weight: 600; }
 .provider-settings form { display: grid; gap: 7px; }
 .provider-settings input { min-width: 0; width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--foreground); }
-.attribution { align-self: center; padding-bottom: 6px; font-size: 11px; color: var(--muted); text-decoration: underline; }
+.app-footer { display: flex; justify-content: center; align-items: center; gap: 16px; font-size: 12px; color: var(--muted); }
+.about-button, .attribution { padding: 6px 0 10px; text-decoration: underline; text-underline-offset: 3px; }
+.about-button:hover, .attribution:hover { color: var(--foreground); }
+.about-dialog {
+  margin: auto;
+  width: min(520px, calc(100vw - 28px));
+  max-height: calc(100dvh - 32px);
+  overscroll-behavior: contain;
+  background: var(--panel);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.about-dialog::backdrop { background: #05101499; }
+.about-dialog header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 18px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.about-dialog h2 { font-size: 18px; font-weight: 650; }
+.about-content { display: grid; gap: 10px; padding: 18px; }
+.about-content h3 { margin-top: 6px; font-weight: 650; font-size: 16px; }
+.about-content strong { color: var(--accent); font-size: 13px; }
+.about-content dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 18px; font-size: 13px; }
+.about-content dt { font-variant-numeric: tabular-nums; color: var(--muted); }
+.about-content li + li { margin-top: 4px; }
+.about-author { border-top: 1px solid var(--border); padding-top: 12px; font-size: 13px; color: var(--muted); }
+.about-author div { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.about-author a { padding: 5px 0; text-decoration: underline; text-underline-offset: 3px; }
+.about-author a:hover { color: var(--accent); }
 .provider-settings p { color: var(--muted); line-height: 1.4; }
 .search-dropdown .no-results button { margin-top: 7px; color: var(--accent); padding: 5px 0; }
 

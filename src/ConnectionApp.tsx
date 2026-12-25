@@ -25,7 +25,7 @@ export function ConnectionApp({ initialLanguage, initialTheme }: { initialLangua
 
   if (connection.provider || (demo && !connection.stored && !connection.loading)) {
     return <App key={connection.revision ?? 'demo'} initialLanguage={language} initialTheme={theme}
-      initialProvider={connection.provider} demoMode={demo && !connection.provider} onSetup={() => setDemo(false)}
+      initialProvider={connection.provider} demo={demo && !connection.provider} onSetup={() => setDemo(false)}
       onConfigure={connection.configure} onRemove={connection.remove} onLanguageChange={changeLanguage} onThemeChange={changeTheme}
       onReconnect={connection.retry} />
   }

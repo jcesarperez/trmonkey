@@ -1,49 +1,34 @@
 # TRMonkey
 
-**Your trend radar** · *Tu radar de tendencias.*
+[**Open TRMonkey**](https://jcesarperez.github.io/trmonkey/) · [What's new](CHANGELOG.md)
 
-TRMonkey is a free, minimalist progressive web app for monitoring financial instruments and detecting market trends. It brings a user's portfolio and watchlist into a single workspace, helping them identify trends and examine the moving averages behind them.
+Which stocks, ETFs or funds are trending up? TRMonkey brings your portfolio and watchlist into one list so you can compare trends and open a chart to see what’s behind each one. It’s free for personal use, in English and Spanish, with light and dark themes.
 
-The project is in an early prototype stage. The following capabilities are planned:
+## Try it without an account
 
-- Search for instruments by name or identifier.
-- Track instruments in a portfolio, a watchlist, or both, and filter and sort them by trend and other relevant indicators.
-- Inspect an instrument's price history and moving averages, with an at-a-glance trend indicator.
-- Display buy, hold, and sell signals from the daily SMA alignment strategy.
-- Provide English and Spanish interfaces, with light and dark themes.
+Choose **Explore demonstration** on the welcome screen. Open **NVIDIA** and switch between **10d** and **1Y** to compare the recent move with the longer trend. The demo uses simulated prices and resets when you leave it.
 
-Implementation work is tracked in [GitHub Issues](https://github.com/jcesarperez/trmonkey/issues).
+## Follow your own instruments
 
-## Quick start
+1. On the welcome screen, [create a free Eulerpool account](https://eulerpool.com/developers/register). Copy your personal API key from the [dashboard](https://eulerpool.com/developers/dashboard), paste it into TRMonkey and select **Connect**.
+2. Search by name, ticker or ISIN using at least three characters. Check the exchange and currency, or the fund share class, before choosing a result.
+3. Select **Add to Portfolio**, **Add to Watchlist** or both. Each instrument appears once in **My instruments**. Open **···** to filter by list, trend or signal and change the sort order.
+4. Open an instrument to see the last available price or fund valuation, its date and the chart. Select **About** at the bottom of the app for the calculation rules.
 
-- `npm ci`
-- `npm run dev`
-- `npm run build`
-- `npm test`
+Your browser stores your lists, preferences, key and cached prices on this device. Requests go directly to [Eulerpool](https://eulerpool.com/). The user menu lets you change or remove your key and check usage against the free plan’s 100 daily and 1,000 monthly requests.
 
-## Stack
+## Read the signals
 
-React · TypeScript · Vite · Tailwind CSS · vite-plugin-pwa · Lightweight Charts · IndexedDB (Dexie) · Vitest.
+**SMA 50** is the average closing price over 50 sessions. A value of **+5%** in **vs SMA 50** means the latest close is 5% above that average.
 
-## Trend analysis and signals
+The **trend** ranges from strongly bearish to strongly bullish. It compares the latest close with SMA 10, SMA 10 with SMA 50, and SMA 50 with SMA 200.
 
-The initial trend model uses 10-, 50-, and 200-session simple moving averages (SMAs) and five trend levels: strongly bullish, bullish, neutral, bearish, and strongly bearish. See the [SMA trend specification](docs/sma-trend.md) for calculation and classification rules.
+The **strategy** signals Buy when the close is above SMA 50 and SMA 50 is above SMA 200. The reverse order gives Sell. Other combinations give Hold. These are mechanical signals for exploring the data, not personalized advice.
 
-Buy, hold, and sell are separate strategy signals calculated from the latest completed close, SMA 50 and SMA 200. See the [strategy specification](docs/strategy.md) for the rules and limitations. Trend and signal calculations are independent of the user interface.
+Coverage varies by listing and plan. Prices can be delayed, and both calculations need 200 sessions of usable history.
 
-Eulerpool is the selected market data provider for the personal-use prototype, using individual API keys and direct browser requests. See the [market data contract and cache strategy](docs/market-data-contract.md) for the initial market coverage, price basis, authentication, cache policy and outstanding public-use licensing questions.
+## How we develop
 
-## Languages
+We track work in [GitHub issues](https://github.com/jcesarperez/trmonkey/issues) and use trunk-based development on `develop`. We [explore data sources](docs/market-data-contract.md) and build small proofs of concept. We use Matt Pocock’s `improve-codebase-architecture` skill to find ways to simplify modules and make them easier to test. His `retro` skill helps identify improvements to our workflow after a session.
 
-English and Spanish. The initial language follows the browser and can be changed in the app.
-
-## Git
-
-- `develop`: trunk, frequent integration and short-lived branches.
-- `main`: stable releases promoted from `develop` and published to GitHub Pages.
-
-## CI/CD
-
-- CI on pushes to `develop` and PRs targeting `develop` or `main`.
-- CD from `main`: tests, build and deployment to GitHub Pages.
-- Releases tagged `vX.Y.Z` on `main`.
+We test every UI change locally in Codex’s integrated browser on desktop and mobile layouts. Vitest checks calculations with fixed histories and provider behavior with mocked responses. CI runs the tests and production build before releases from `main`.

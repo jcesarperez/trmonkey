@@ -29,7 +29,8 @@
 ├── package-lock.json   # Locked dependencies
 ├── tsconfig.json       # TypeScript configuration
 ├── vite.config.ts      # Vite, Tailwind and PWA configuration
-├── README.md           # Product overview and quick start
+├── README.md           # User guide and development overview
+├── CHANGELOG.md        # User-facing changes by release
 └── AGENTS.md           # Repository conventions and workflows
 ```
 
@@ -47,7 +48,9 @@ Use Node.js 22, matching the CI environment, and npm. Run commands from the repo
 | `npm run build` | Type-check and create the production PWA in `dist/`. |
 | `npm run preview` | Serve the generated build locally after building. |
 
-Before integrating a change, run `npm test` and `npm run build`, and resolve failures caused by that change. For UI changes, check the normal entry point, responsive layouts, both themes and applicable translations. Keep analytical tests deterministic by using representative price-history fixtures.
+Before integrating a change, run `npm test` and `npm run build`, and resolve failures caused by that change. Keep analytical tests deterministic by using representative price-history fixtures.
+
+For every UI change, start the app locally with `npm run dev` and use the integrated browser to exercise the affected flow from its normal entry point. Check desktop and mobile layouts, both themes and applicable translations. Use `?demo` for simulated data where appropriate. Report what you verified and any checks you could not complete.
 
 Before pushing an implementation change to `develop` (directly or through a pull request), start the local development server, verify that it responds, and provide the user with a working local URL (for example, `http://localhost:5173/`) and the test and build results. Leave the server running for the user's review. Wait for the user's explicit approval before pushing or integrating the change into `develop`.
 
@@ -60,7 +63,7 @@ Before pushing an implementation change to `develop` (directly or through a pull
 
 The production PWA uses a relative base path (`./`) for GitHub Pages. Keep asset paths, manifest scope and service-worker behavior compatible with that deployment.
 
-## Trunk-based development (TBD)
+## Trunk-based development
 
 - `develop` is the integration trunk. Integrate small, tested increments frequently.
 - Use short-lived branches when a change needs isolation. Open pull requests against `develop` and integrate them promptly after validation.
@@ -73,8 +76,8 @@ The production PWA uses a relative base path (`./`) for GitHub Pages. Keep asset
 When releasing a new version:
 
 1. Update `develop` and choose the next semantic version (`X.Y.Z`; patch, minor or major according to the changes). Use `npm version <patch|minor|major> --no-git-tag-version` to update `package.json` and `package-lock.json` together.
-2. Run `npm test` and `npm run build`. Commit and push the version bump to `develop`, then verify its GitHub Actions CI succeeds.
+2. Add a dated entry at the top of `CHANGELOG.md` with the user-facing changes since the previous tag. Check that the README matches the release. Run `npm test` and `npm run build`, share the local review URL and results, and obtain explicit approval before pushing the release commit to `develop`. Verify that CI passes for that exact commit.
 3. Promote the tested `develop` commit to `main`. With both branches synchronized locally, use `git switch main`, `git pull --ff-only origin main` and `git merge --ff-only develop`. If the branches have diverged, resolve the discrepancy before promotion.
 4. Tag the release commit on `main` as `vX.Y.Z` using the version in `package.json`. Push `main` and the specific tag to `origin`.
-5. Verify the GitHub Pages deployment workflow succeeds and the published PWA loads. The workflow is triggered by pushes to `main`, runs the tests and build, and uploads `dist/`. It can also be run manually from `main`.
-6. Return to `develop` for subsequent development.
+5. Verify the GitHub Pages workflow succeeds for the tagged commit. Open [TRMonkey](https://jcesarperez.github.io/trmonkey/) in a fresh browser profile and check the welcome screen and demo without consuming provider credits.
+6. Copy the matching changelog entry into a temporary notes file. Publish the GitHub release with `gh release create vX.Y.Z --verify-tag --title "TRMonkey vX.Y.Z" --notes-file <path>`. Share the app and release links and return to `develop`.

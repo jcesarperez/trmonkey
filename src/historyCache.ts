@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import { isShareClass, listingIdentity, type DailyHistory, type DailyHistoryRequest } from './marketData'
+import { isShareClass, listingIdentity, MarketDataError, type DailyHistory, type DailyHistoryRequest } from './marketData'
 
 const historyRetention = 7 * 86400000
 export const maximumHistories = 100
@@ -45,6 +45,10 @@ export function retained(history: DailyHistory, now = Date.now()) {
   return age >= 0 && age < historyRetention
 }
 
+export function canRetainHistory(error: unknown): error is MarketDataError {
+  return error instanceof MarketDataError && ['network', 'rateLimited', 'invalidResponse', 'unavailable'].includes(error.code)
+}
+
 export function validSnapshot(snapshot: Snapshot, request: Pick<DailyHistoryRequest, 'instrumentId' | 'throughSessionDate'>) {
   const { history, sessions } = snapshot
   const { instrumentId, throughSessionDate } = request
@@ -61,15 +65,19 @@ export function validSnapshot(snapshot: Snapshot, request: Pick<DailyHistoryRequ
     price.sessionDate <= history.throughSessionDate && (!index || price.sessionDate > prices[index - 1].sessionDate))
 }
 
-export function covers(snapshot: Snapshot, request: DailyHistoryRequest) {
-  // Older adapters discarded short EOD responses for newly listed stocks.
-  const { history } = snapshot
-  if (!snapshot.checkedShortEod && history.stale && history.priceBasis === 'splitAdjusted' && history.prices.length < 200) return false
-  return snapshot.history.throughSessionDate === request.throughSessionDate && snapshot.sessions >= request.sessions
-}
-
-export function sliceHistory(snapshot: Snapshot, request: DailyHistoryRequest): DailyHistory {
-  return { ...snapshot.history, prices: snapshot.history.prices.slice(-request.sessions), stale: snapshot.history.stale || !covers(snapshot, request) }
+export function historyCoverage(entry: Snapshot | { history: DailyHistory; needsRefresh?: boolean }, request: DailyHistoryRequest) {
+  const { history } = entry
+  let needsRefresh = history.throughSessionDate !== request.throughSessionDate
+  if ('sessions' in entry) {
+    // Older adapters discarded short EOD responses for newly listed stocks.
+    const uncheckedShortEod = !entry.checkedShortEod && history.stale && history.priceBasis === 'splitAdjusted' && history.prices.length < 200
+    needsRefresh ||= entry.sessions < request.sessions || Boolean(uncheckedShortEod)
+  } else {
+    // The provider has already assessed the snapshot's depth and short history.
+    needsRefresh ||= Boolean(entry.needsRefresh)
+  }
+  const prices = history.prices.length > request.sessions ? history.prices.slice(-request.sessions) : history.prices
+  return { history: { ...history, prices, stale: history.stale || needsRefresh }, needsRefresh }
 }
 
 async function prune() {

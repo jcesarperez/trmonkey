@@ -1,7 +1,7 @@
 import { accountScope, EulerpoolQuota } from './eulerpoolQuota'
 import { MarketDataError, minimumSearchLength, listingIdentity, normalizeCurrency, isShareClass, type DailyHistory, type DailyHistoryRequest, type DailyPrice, type InstrumentMetadata, type MarketDataSource, type PriceBasis } from './marketData'
 import { demoInstruments } from './instruments'
-import { covers, historyDatabase, maximumHistories, readSnapshots, resetHistoryCache, saveSnapshot, sliceHistory, validSnapshot, type Snapshot } from './historyCache'
+import { canRetainHistory, historyCoverage, historyDatabase, maximumHistories, readSnapshots, resetHistoryCache, saveSnapshot, validSnapshot, type Snapshot } from './historyCache'
 
 export type InstrumentSearch = Pick<MarketDataSource, 'search'>
 export function listingMetadata({ id, ticker, mic, name, exchange, currency, type, isin, aliases, source }: InstrumentMetadata): InstrumentMetadata {
@@ -286,9 +286,9 @@ export class EulerpoolSearch implements MarketDataSource {
     return requests.flatMap(request => {
       const snapshot = stored?.snapshots.find(item => item.instrumentId === request.instrumentId)
       if (!snapshot) return []
-      const history = sliceHistory(snapshot, request)
+      const { history, needsRefresh } = historyCoverage(snapshot, request)
       if (this.connectionError) return [{ ...history, stale: true, refreshError: this.connectionError }]
-      return [covers(snapshot, request) ? history : { ...history, needsRefresh: true }]
+      return [needsRefresh ? { ...history, needsRefresh } : history]
     })
   }
 
@@ -313,8 +313,9 @@ export class EulerpoolSearch implements MarketDataSource {
     const stored = await this.readCache([request])
     signal.throwIfAborted()
     const memory = this.histories.get(instrumentId)
-    const cached = stored?.snapshots[0] ?? (memory && validSnapshot(memory, request) ? memory : undefined)
-    if (cached && covers(cached, request) && !this.connectionError) return sliceHistory(cached, request)
+    const snapshot = stored?.snapshots[0] ?? (memory && validSnapshot(memory, request) ? memory : undefined)
+    const cached = snapshot && historyCoverage(snapshot, request)
+    if (cached && !cached.needsRefresh && !this.connectionError) return cached.history
     let history: DailyHistory
     try {
       history = await this.fetchHistory(request, signal)
@@ -325,17 +326,16 @@ export class EulerpoolSearch implements MarketDataSource {
         this.histories.delete(instrumentId)
         if (this.revision) await historyDatabase.histories.delete([this.revision, instrumentId]).catch(() => {})
       }
-      if (cached && validSnapshot(cached, request) && error instanceof MarketDataError &&
-        ['network', 'rateLimited', 'invalidResponse', 'unavailable'].includes(error.code)) {
-        return { ...sliceHistory(cached, request), stale: true, refreshError: error }
+      if (snapshot && cached && validSnapshot(snapshot, request) && canRetainHistory(error)) {
+        return { ...cached.history, stale: true, refreshError: error }
       }
       throw error
     }
-    const snapshot = { history, sessions, checkedShortEod: true }
-    this.histories.set(instrumentId, snapshot)
+    const fresh = { history, sessions, checkedShortEod: true }
+    this.histories.set(instrumentId, fresh)
     if (this.histories.size > maximumHistories) this.histories.delete(this.histories.keys().next().value!)
     if (stored) {
-      try { await saveSnapshot(stored.version, stored.scope, snapshot) }
+      try { await saveSnapshot(stored.version, stored.scope, fresh) }
       catch { /* Keep the successful response in memory if IndexedDB is full. */ }
     }
     signal.throwIfAborted()

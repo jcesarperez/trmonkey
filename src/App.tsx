@@ -7,6 +7,7 @@ import { messages, type Language, type Messages } from './messages'
 import { PriceChart } from './PriceChart'
 import { Search, errorText } from './Search'
 import { KeyForm, Preferences, RemoveKey } from './CredentialControls'
+import { QuotaPanel } from './QuotaPanel'
 import { fixtureListings, fixtureSearch, EulerpoolSearch } from './instrumentSearch'
 import type { InstrumentMetadata } from './marketData'
 import { listingIdentity, isShareClass } from './marketData'
@@ -37,6 +38,7 @@ function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onC
   provider: EulerpoolSearch | null; onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void; onInvalidate: () => void
 }) {
   const menu = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
   const [changing, setChanging] = useState(false)
   const [cacheError, setCacheError] = useState(false)
   const [pending, setPending] = useState(false)
@@ -74,7 +76,10 @@ function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onC
     return () => document.removeEventListener('pointerdown', closeOutside)
   }, [])
 
-  return <details className="user-menu" ref={menu} onKeyDown={event => {
+  return <details className="user-menu" ref={menu} onToggle={event => {
+    setOpen(event.currentTarget.open)
+    if (!event.currentTarget.open) setChanging(false)
+  }} onKeyDown={event => {
     if (event.key === 'Escape') {
       menu.current?.removeAttribute('open')
       menu.current?.querySelector('summary')?.focus()
@@ -84,13 +89,21 @@ function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onC
       <span className="user-icon" aria-hidden="true" />
     </summary>
     <div className="user-popover">
-      <Preferences message={message} theme={theme} language={language} onTheme={onTheme} onLanguage={onLanguage} />
+      <div className="preferences">
+        <Preferences message={message} theme={theme} language={language} onTheme={onTheme} onLanguage={onLanguage} />
+      </div>
       <div className="provider-settings">
-        <strong>{provider ? `${message.provider} / ${provider.connectionError ? message.connectionUnavailable : message.connected}` : message.fixture}</strong>
+        <div className="provider-heading">
+          <strong>{provider ? message.provider : message.fixture}</strong>
+          {provider && <span>{provider.connectionError ? message.connectionUnavailable : message.connected}</span>}
+        </div>
         {provider ? <>
-          {changing && onConfigure ? <KeyForm message={message} onConfigure={onConfigure} onCancel={() => setChanging(false)} /> : onConfigure && <button className="reset-button" onClick={() => setChanging(true)}>{message.changeKey}</button>}
-          {onRemove && !changing && <RemoveKey message={message} onRemove={onRemove} />}
-          <button className="reset-button" disabled={pending} onClick={() => void updateCache(() => provider.clear())}>{message.clearCache}</button>
+          {open && <QuotaPanel quota={provider.quota} message={message} language={language} />}
+          {changing && onConfigure ? <KeyForm message={message} onConfigure={onConfigure} onCancel={() => setChanging(false)} /> : <>
+            {onConfigure && <button className="reset-button" onClick={() => setChanging(true)}>{message.changeKey}</button>}
+            <button className="reset-button" disabled={pending} onClick={() => void updateCache(() => provider.clear())}>{message.clearCache}</button>
+            {onRemove && open && <RemoveKey message={message} onRemove={onRemove} />}
+          </>}
           {cacheError && <p role="alert">{message.cacheError}</p>}
         </> : onSetup && <button className="reset-button" onClick={onSetup}>{message.configureKey}</button>}
       </div>
@@ -424,7 +437,10 @@ export function App({ initialLanguage, initialTheme, demo = false, demoMode = fa
         }} onLanguage={next => { setLanguage(next); onLanguageChange?.(next) }} provider={provider} onConfigure={onConfigure} onRemove={onRemove} onSetup={onSetup} onInvalidate={clearProviderData} />
       </div>
     </header>
-    {provider?.connectionError && <div className="demo-notice" role="alert"><span>{errorText(provider.connectionError, message)}</span><button className="reset-button" onClick={onReconnect}>{message.retry}</button></div>}
+    {provider?.connectionError && <div className="demo-notice" role="alert">
+      <span>{provider.connectionError.code === 'rateLimited' ? message.quotaConnection : errorText(provider.connectionError, message)}</span>
+      <button className="reset-button" onClick={onReconnect}>{message.retry}</button>
+    </div>}
     {demoMode && <div className="demo-notice" role="status"><span>{message.demoWarning}</span>{onSetup && <button className="reset-button" onClick={onSetup}>{message.configureKey}</button>}</div>}
     <div className={'workspace' + (selected ? ' has-detail' : '') + (expanded ? ' expanded' : '')}>
       <section className="panel list-panel" aria-label={message.myInstruments}>

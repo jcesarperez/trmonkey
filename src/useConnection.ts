@@ -70,7 +70,7 @@ export function useConnection() {
         if (!active) return
         if (error instanceof MarketDataError && error.code === 'authentication') {
           await invalidate(error)
-        } else if (cached && error instanceof MarketDataError && ['network', 'rateLimited'].includes(error.code)) {
+        } else if (error instanceof MarketDataError && (error.code === 'rateLimited' || (cached && error.code === 'network'))) {
           provider.connectionError = error
           setConnection({ revision: record.revision, provider, error })
         } else {

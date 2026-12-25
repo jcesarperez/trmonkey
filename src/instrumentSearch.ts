@@ -1,4 +1,4 @@
-import Dexie, { type Table } from 'dexie'
+import { accountScope, EulerpoolQuota } from './eulerpoolQuota'
 import { MarketDataError, minimumSearchLength, listingIdentity, normalizeCurrency, isShareClass, type DailyHistory, type DailyHistoryRequest, type DailyPrice, type InstrumentMetadata, type MarketDataSource, type PriceBasis } from './marketData'
 import { demoInstruments } from './instruments'
 import { covers, historyDatabase, maximumHistories, readSnapshots, resetHistoryCache, saveSnapshot, sliceHistory, validSnapshot, type Snapshot } from './historyCache'
@@ -164,34 +164,21 @@ export function normalizeFundHistory(data: unknown, request: DailyHistoryRequest
   }))
 }
 
-interface Budget { id: string; day: number; month: string; dayCount: number; monthCount: number; pausedUntil: number }
-class QuotaDatabase extends Dexie {
-  budgets!: Table<Budget, string>
-  settings!: Table<{ id: string; salt: string }, string>
-  constructor() { super('trmonkey-provider-quota'); this.version(1).stores({ budgets: 'id', settings: 'id' }) }
-}
-async function accountScope(key: string) {
-  const db = new QuotaDatabase()
-  const salt = await db.transaction('rw', db.settings, async () => {
-    const previous = await db.settings.get('salt')
-    if (previous) return previous.salt
-    const salt = crypto.randomUUID(); await db.settings.put({ id: 'salt', salt }); return salt
-  })
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + 'Eulerpool:' + key))
-  return { db, id: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') }
-}
-
 export class EulerpoolSearch implements MarketDataSource {
   onAuthenticationFailure?: () => void
   connectionError?: MarketDataError
   private validation?: Promise<unknown>
   private scope: ReturnType<typeof accountScope>
+  readonly quota: EulerpoolQuota
   private controller = new AbortController()
   private cache = new Map<string, { data: unknown; expires: number }>()
   private histories = new Map<string, Snapshot>()
   private pending = new Map<string, Promise<DailyHistory>>()
   private metadata = new Map<string, InstrumentMetadata>()
-  constructor(private key: string, readonly revision?: string) { this.scope = accountScope(key) }
+  constructor(private key: string, readonly revision?: string) {
+    this.scope = accountScope(key)
+    this.quota = new EulerpoolQuota(this.scope)
+  }
 
   resetMemory() {
     this.controller.abort()
@@ -207,22 +194,8 @@ export class EulerpoolSearch implements MarketDataSource {
     this.resetMemory()
   }
 
-  disconnect() { this.resetMemory(); this.key = ''; void this.scope.then(({ db }) => db.close(), () => {}) }
+  disconnect() { this.resetMemory(); this.key = ''; this.quota.close() }
 
-  private async reserve() {
-    const { db, id } = await this.scope
-    await db.transaction('rw', db.budgets, async () => {
-      const now = new Date(), day = Math.floor(now.getTime() / 86400000), month = now.toISOString().slice(0, 7)
-      const previous = await db.budgets.get(id)
-      const dayCount = previous?.day === day ? previous.dayCount : 0
-      const monthCount = previous?.month === month ? previous.monthCount : 0
-      const pausedUntil = previous?.pausedUntil ?? 0
-      const nextMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
-      const next = Math.max(pausedUntil, dayCount >= 100 ? (day + 1) * 86400000 : 0, monthCount >= 1000 ? nextMonth : 0)
-      if (next > now.getTime()) throw new MarketDataError('rateLimited', Math.ceil((next - now.getTime()) / 1000))
-      await db.budgets.put({ id, day, month, dayCount: dayCount + 1, monthCount: monthCount + 1, pausedUntil })
-    })
-  }
   private async request(path: string, signal?: AbortSignal, validation = false, ttl = 0): Promise<unknown> {
     const combined = AbortSignal.any([this.controller.signal, ...(signal ? [signal] : [])])
     combined.throwIfAborted()
@@ -232,16 +205,13 @@ export class EulerpoolSearch implements MarketDataSource {
     const cached = this.cache.get(path)
     if (cached && cached.expires > Date.now()) return cached.data
     try {
-      await this.reserve(); combined.throwIfAborted()
+      const reservation = await this.quota.reserve()
+      combined.throwIfAborted()
       const response = await fetch('https://api.eulerpool.com/api/1/' + path, { headers: { Authorization: 'Bearer ' + this.key, Accept: 'application/json' }, credentials: 'omit', cache: 'no-store', signal: AbortSignal.any([combined, AbortSignal.timeout(20000)]) })
       const data = await response.json().catch(() => null)
+      await this.quota.record(reservation, response, data?.code)
       if (!response.ok) {
         if (response.status === 401) { if (!validation) this.onAuthenticationFailure?.(); throw new MarketDataError('authentication') }
-        if (response.status === 429) {
-          const delay = Math.max(60, Number(response.headers.get('Retry-After')) || 0)
-          const { db, id } = await this.scope; await db.budgets.update(id, { pausedUntil: Date.now() + delay * 1000 })
-          throw new MarketDataError('rateLimited', delay)
-        }
         throw new MarketDataError(response.status === 403 ? 'notEntitled' : response.status === 404 || response.status === 400 ? 'unavailable' : response.status >= 500 ? 'network' : 'invalidResponse')
       }
       if (!data || typeof data !== 'object') throw new MarketDataError('invalidResponse')

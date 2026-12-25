@@ -97,3 +97,20 @@ Use the unadjusted `nav` value and the exact share-class currency from reference
 - `http://localhost:5173/?demo` provides local illustrative data without provider requests. Use it for layout, responsiveness, languages and themes.
 
 Responses can be empty arrays even with HTTP 200. HTTP 401, 403, 404 and 429 must be handled without corrupting saved data. When testing quota failures locally, mock the status and retry information instead of deliberately exhausting the account.
+
+### Browser access to quota headers
+
+An authenticated GET to `equity/search?q=AAPL` from the local development origin returned HTTP 200. The browser could not read the quota headers. A separate curl request with the same origin returned the following header shape, with account values omitted.
+
+```http
+Access-Control-Allow-Origin: *
+Access-Control-Expose-Headers: mcp-session-id
+X-RateLimit-Limit: <monthly limit>
+X-RateLimit-Remaining: <monthly balance>
+X-RateLimit-Reset: <Unix seconds>
+X-RateLimit-Limit-Day: <daily limit>
+X-RateLimit-Remaining-Day: <daily balance>
+X-RateLimit-Reset-Day: <Unix seconds>
+```
+
+TRMonkey uses local estimates when the browser cannot read the remaining balances. See [Eulerpool rate limits](https://eulerpool.com/developers/rate-limits).

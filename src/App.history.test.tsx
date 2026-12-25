@@ -90,7 +90,38 @@ test('loads saved listing and NAV metrics before detail is opened, continuing pa
   }
 })
 
-test('shows all cached dates and the same chart while a refresh is pending, then preserves them on quota exhaustion', async () => {
+test.each([
+  { language: 'es', valuation: 'Última valoración · 18 oct', price: 'Último precio · 18 oct' },
+  { language: 'en', valuation: 'Latest valuation · Oct 18', price: 'Latest price · Oct 18' },
+] as const)('labels the last available valuation and price in $language', async ({ language, valuation, price }) => {
+  const nav = { id: 'NAV:IE00B53SZB19:USD', ticker: 'CNDX', mic: '', currency: 'USD', name: 'Fund' }
+  await collectionDatabase.instruments.clear()
+  await toggleMembership(nav, 'portfolio')
+  await toggleMembership({ id: 'XNGS:AAPL', ticker: 'AAPL', mic: 'XNGS', name: 'Apple' }, 'portfolio')
+  const provider = new EulerpoolSearch('fixture-key')
+  vi.spyOn(provider, 'dailyHistory').mockImplementation(async request => ({
+    ...history(request, request.instrumentId === nav.id), stale: true,
+  }))
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<App initialLanguage={language} initialTheme="light" initialProvider={provider} />))
+    await until(() => {
+      expect(container.querySelector('.instrument-table')?.textContent).toContain(valuation)
+      expect(container.querySelector('.instrument-table')?.textContent).toContain(price)
+    })
+    const fund = [...container.querySelectorAll('.instrument-row')].find(row => row.textContent?.includes(nav.ticker))!
+    await act(async () => fund.querySelector('button')!.click())
+    expect(container.querySelector('.quote')?.textContent).toContain(valuation)
+    expect(container.querySelector('.quote time')?.getAttribute('datetime')).toBe(prices.at(-1)?.sessionDate)
+  } finally {
+    await act(async () => root.unmount())
+    provider.disconnect()
+    await collectionDatabase.instruments.clear()
+  }
+})
+
+test.each(['es', 'en'] as const)('shows updating and failure in $language while keeping the cached chart', async language => {
   await collectionDatabase.instruments.clear()
   await toggleMembership({ id: 'XNGS:AAPL', ticker: 'AAPL', mic: 'XNGS', name: 'Apple' }, 'portfolio')
   await toggleMembership({ id: 'XNGS:NVDA', ticker: 'NVDA', mic: 'XNGS', name: 'NVIDIA' }, 'watchlist')
@@ -104,20 +135,24 @@ test('shows all cached dates and the same chart while a refresh is pending, then
   const container = document.createElement('div')
   const root = createRoot(container)
   try {
-    await act(async () => root.render(<App initialLanguage="es" initialTheme="dark" initialProvider={provider} />))
+    const message = messages[language]
+    await act(async () => root.render(<App initialLanguage={language} initialTheme="dark" initialProvider={provider} />))
     await until(() => {
-      expect(container.querySelectorAll('.stale-date')).toHaveLength(2)
+      expect(container.querySelectorAll('.instrument-row .update-status')).toHaveLength(2)
       expect(loading).toHaveBeenCalledOnce()
     })
     const row = container.querySelector('.instrument-row')!
     expect(row.textContent).toContain(prices.at(-1)!.sessionDate)
-    expect(row.textContent).toContain(messages.es.delayed)
+    expect(row.textContent).toContain(message.refreshing)
     await act(async () => row.querySelector('button')?.click())
     expect(container.querySelector('.chart-date')?.textContent).toBe(prices.at(-1)!.sessionDate)
+    expect(container.querySelector('.quote')?.textContent).toContain(message.refreshing)
     expect(container.querySelector('.signal-label')?.textContent).toBe(container.querySelector('.detail-panel .signal-label')?.textContent)
     await act(async () => finish())
     expect(container.querySelector('.chart-date')?.textContent).toBe(prices.at(-1)!.sessionDate)
-    expect(container.querySelector('.detail-panel')?.textContent).toContain(messages.es.rateLimited)
+    expect(row.textContent).toContain(message.refreshFailed)
+    expect(container.querySelector('.quote')?.textContent).toContain(message.refreshFailed)
+    expect(container.querySelector('.detail-panel')?.textContent).toContain(message.rateLimited)
     expect(loading).toHaveBeenCalledOnce()
   } finally {
     await act(async () => root.unmount())

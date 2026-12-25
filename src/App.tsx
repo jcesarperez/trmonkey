@@ -29,6 +29,22 @@ function SignalLabel({ instrument, message }: { instrument: Instrument; message:
   return <span className="signal-label" title={strategy?.sessionDate}>{strategy?.signal ? message[strategy.signal] : <Missing message={message} />}</span>
 }
 
+function HistoryDate({ instrument, language, message }: { instrument: Instrument; language: Language; message: Messages }) {
+  const { calculationDate, historyStatus } = instrument
+  if (!calculationDate) return null
+  const older = historyStatus === 'older'
+  const date = older
+    ? new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(calculationDate))
+    : calculationDate
+  const label = instrument.priceBasis === 'nav' ? message.latestValuation : message.latestPrice
+  return <small className="history-date">
+    {older && <span>{label} · </span>}
+    <time dateTime={calculationDate} title={calculationDate}>{date}</time>
+    {historyStatus === 'refreshing' && <span className="update-status">{message.refreshing}</span>}
+    {historyStatus === 'failed' && <span className="update-status">{message.refreshFailed}</span>}
+  </small>
+}
+
 function Missing({ message }: { message: Messages }) {
   return <span title={message.missingData} aria-label={message.missingData}>—</span>
 }
@@ -199,7 +215,10 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
           <div role="cell" className="list-trend trend-column" title={instrument.calculationDate && ([10, 50, 200] as const).map(period => {
             const value = instrument[`sma${period}`]
             return `SMA ${period}: ${value === undefined ? message.missingData : smaNumber.format(value)}`
-          }).join(" / ")}><TrendLabel instrument={instrument} message={message} />{instrument.calculationDate && <small>{instrument.calculationDate}{instrument.stale && <span className="stale-date"> · {message.delayed}</span>}</small>}</div>
+          }).join(" / ")}>
+            <TrendLabel instrument={instrument} message={message} />
+            <HistoryDate instrument={instrument} language={language} message={message} />
+          </div>
           <span role="cell" className="signal-column"><SignalLabel instrument={instrument} message={message} /></span>
         </div>)}
       </div>
@@ -211,12 +230,12 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
   </>
 }
 
-function InstrumentDetail({ instrument, message, theme, language, expanded, onExpand, onClose, onCollection, backRef, saving, saveError, loading, error, onRetry, illustrative, stale }: {
+function InstrumentDetail({ instrument, message, theme, language, expanded, onExpand, onClose, onCollection, backRef, saving, saveError, loading, error, onRetry, illustrative }: {
   instrument: Instrument; message: Messages; theme: Theme; language: Language; expanded: boolean
   onExpand: () => void; onClose: () => void; onCollection: (collection: Collection) => void
   backRef: React.RefObject<HTMLButtonElement | null>
   saving: boolean; saveError: boolean
-  loading: boolean; error?: unknown; onRetry: () => void; illustrative: boolean; stale: boolean
+  loading: boolean; error?: unknown; onRetry: () => void; illustrative: boolean
 }) {
   const quote = instrument.price !== undefined && instrument.currency ? instrument.currency === 'GBX' ? `${new Intl.NumberFormat(language).format(instrument.price)} GBX` : new Intl.NumberFormat(language, { style: 'currency', currency: instrument.currency }).format(instrument.price) : '—'
   const previous = instrument.history?.at(-2)?.close
@@ -232,7 +251,9 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
     <div className="detail-content">
       <section className="instrument-summary">
         <div className="summary-identity"><div><h2>{[instrument.ticker, ...(instrument.aliases ?? [])].join(" / ")}</h2><p>{instrument.name}</p><small>{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic, instrument.source, instrument.currency, instrument.type && message[instrument.type], isShareClass(instrument.id) && instrument.isin, instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}</small></div>
-          <div className="quote">{quote}{change !== undefined && <small className={change >= 0 ? 'positive' : 'negative'}>{new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', maximumFractionDigits: 2 }).format(change)} {message.dailyChange}</small>}{instrument.history?.at(-1) && <small>{instrument.history.at(-1)?.sessionDate}</small>}</div></div>
+          <div className="quote">{quote}{change !== undefined && <small className={change >= 0 ? 'positive' : 'negative'}>{new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', maximumFractionDigits: 2 }).format(change)} {message.dailyChange}</small>}
+            <HistoryDate instrument={instrument} language={language} message={message} />
+          </div></div>
         <div className="summary-bottom">
           <div className="summary-status"><div><small>{message.trend}</small><TrendLabel instrument={instrument} message={message} /></div>
             <div><small>{message.signal}</small><SignalLabel instrument={instrument} message={message} /></div></div>
@@ -250,7 +271,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
       </section>
       {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : instrument.history ? <>
         <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} source={instrument.source} nav={instrument.priceBasis === 'nav'} />
-        {!illustrative && <p className="signal-rules">{stale && (isShareClass(instrument.id) ? message.staleNav : message.staleHistory) + ' '}{instrument.priceBasis === 'nav' ? message.navCoverage : instrument.priceBasis === 'providerQuote' ? message.quoteCoverage : message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory} {instrument.sourceUrl && <a href={instrument.sourceUrl} target="_blank" rel="noopener noreferrer">{message.originalSource}</a>}</p>}
+        {!illustrative && <p className="signal-rules">{instrument.priceBasis === 'nav' ? message.navCoverage : instrument.priceBasis === 'providerQuote' ? message.quoteCoverage : message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory} {instrument.sourceUrl && <a href={instrument.sourceUrl} target="_blank" rel="noopener noreferrer">{message.originalSource}</a>}</p>}
       </> : !error && <p className="no-results">{message.noHistory}</p>}
       {Boolean(error) && <div role="alert" className="no-results">
         <p>{!instrument.history && isShareClass(instrument.id) && error instanceof Error && error.message === 'unavailable' ? message.navUnavailable : errorText(error, message)}</p>
@@ -261,15 +282,15 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
   </>
 }
 
-export function App({ initialLanguage, initialTheme, demo = false, initialProvider: provider = null, onConfigure, onRemove, onSetup, onLanguageChange, onThemeChange, onReconnect }: {
+export function App({ initialLanguage, initialTheme, demo = false, initialDemo = demoInstruments, initialProvider: provider = null, onConfigure, onRemove, onSetup, onLanguageChange, onThemeChange, onReconnect }: {
   onReconnect?: () => void
-  initialLanguage: Language; initialTheme: Theme; demo?: boolean; initialProvider?: EulerpoolSearch | null
+  initialLanguage: Language; initialTheme: Theme; demo?: boolean; initialDemo?: Instrument[]; initialProvider?: EulerpoolSearch | null
   onConfigure?: (key: string) => Promise<void>; onRemove?: () => Promise<void>; onSetup?: () => void
   onLanguageChange?: (language: Language) => void; onThemeChange?: (theme: Theme) => void
 }) {
   const [language, setLanguage] = useState(initialLanguage)
   const [theme, setTheme] = useState(initialTheme)
-  const [discovered, setInstruments] = useState<Instrument[]>(demo ? demoInstruments : [])
+  const [discovered, setInstruments] = useState<Instrument[]>(demo ? initialDemo : [])
   const [saved, setSaved] = useState<SavedInstrument[]>([])
   const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [listAttempt, setListAttempt] = useState(0)
@@ -304,10 +325,19 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
     ...discovered.filter(item => !saved.some(instrument => instrument.id === item.id)),
   ]
   const instruments = baseInstruments.map(instrument => {
-    const history = results[instrument.id]?.history
+    const result = results[instrument.id]
+    const history = result?.history
     if (!history) return instrument
     const metrics = calculateTrend(history.prices, history.missingSessions)
-    return { ...instrument, currency: history.currency, source: history.source, sourceUrl: history.sourceUrl, priceBasis: history.priceBasis, stale: history.stale || Boolean(provider?.connectionError), history: history.prices, missingSessions: history.missingSessions, ...metrics, strategy: calculateSignal(metrics) }
+    let historyStatus: Instrument['historyStatus']
+    if (result.refreshing) historyStatus = 'refreshing'
+    else if (history.refreshError || provider?.connectionError) historyStatus = 'failed'
+    else if (history.stale) historyStatus = 'older'
+    return {
+      ...instrument, currency: history.currency, source: history.source, sourceUrl: history.sourceUrl,
+      priceBasis: history.priceBasis, historyStatus, history: history.prices, missingSessions: history.missingSessions,
+      ...metrics, strategy: calculateSignal(metrics),
+    }
   })
   const detail = instruments.find(instrument => instrument.id === detailTicker)
   const currentResponse = selected ? results[selected] : undefined
@@ -449,7 +479,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialProvid
       </section>
       <section className="panel detail-panel" inert={!selected} aria-hidden={!selected}>
         {detail && <InstrumentDetail key={detail.id} instrument={detail} message={message} language={language} theme={theme} expanded={expanded}
-          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error ?? (provider?.connectionError ? undefined : currentResponse?.history?.refreshError)} onRetry={retrySelected} illustrative={demo && !provider} stale={Boolean(detail.stale)}
+          loading={Boolean(provider && !currentResponse)} error={currentResponse?.error ?? (provider?.connectionError || currentResponse?.refreshing ? undefined : currentResponse?.history?.refreshError)} onRetry={retrySelected} illustrative={demo && !provider}
           onExpand={() => setExpanded(value => !value)} onClose={close} onCollection={toggleCollection} backRef={backRef} saving={saving || (!demo && listStatus !== 'ready')} saveError={saveError} />}
       </section>
     </div>

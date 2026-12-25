@@ -9,7 +9,7 @@ export type { Signal } from './strategy'
 
 export interface Instrument extends InstrumentMetadata, TrendMetrics {
   priceBasis?: PriceBasis
-  stale?: boolean
+  historyStatus?: 'older' | 'refreshing' | 'failed'
   strategy?: StrategyResult
   history?: DailyPrice[]
   missingSessions?: string[]

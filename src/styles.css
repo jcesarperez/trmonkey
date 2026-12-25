@@ -323,7 +323,9 @@ button { color: inherit; }
 }
 @media (max-width: 390px) { .welcome-benefits { grid-template-columns: minmax(0, 1fr); } }
 
-.stale-date { color: var(--muted); }
+.history-date time { white-space: nowrap; }
+.history-date .update-status { display: block; }
+.quote .history-date { white-space: normal; }
 
 @container (max-width: 600px) {
   .instrument-grid { grid-template-columns: minmax(0, 1.3fr) minmax(62px, .65fr) minmax(64px, .9fr) minmax(48px, .65fr); grid-template-areas: "identity sma10 trend signal" "identity sma50 trend signal" "identity sma200 trend signal"; column-gap: 8px; row-gap: 3px; padding-block: 7px; }

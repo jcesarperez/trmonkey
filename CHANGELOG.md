@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.1](https://github.com/jcesarperez/trmonkey/releases/tag/v0.2.1) · 2026-12-26
+
+- Search now puts exact ticker and ISIN matches first. Searching for a company by name brings its shares ahead of related ETFs when the company name matches more closely.
+- See the ISIN in the instrument details whenever it is available.
+- Keep price charts and trend calculations when your Eulerpool plan excludes corporate actions. The chart indicates whether prices are adjusted for splits and dividends or shown as reported.
+
 ## [0.2.0](https://github.com/jcesarperez/trmonkey/releases/tag/v0.2.0) · 2026-12-25
 
 - Try a prefilled demo with simulated prices. Changes stay in the demo.

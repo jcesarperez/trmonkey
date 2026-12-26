@@ -34,13 +34,16 @@ export function restoreSavedMetadata(references: InstrumentMetadata[]) {
   return collectionDatabase.transaction('rw', collectionDatabase.instruments, async () => {
     for (const reference of references) {
       const saved = await collectionDatabase.instruments.get(reference.id)
-      if (!saved || saved.name || !reference.name) continue
+      if (!saved) continue
+      const name = saved.name ?? reference.name
+      const isin = saved.isin ?? reference.isin
+      if (name === saved.name && isin === saved.isin) continue
       await collectionDatabase.instruments.update(saved.id, {
-        name: reference.name,
+        name,
         exchange: saved.exchange ?? reference.exchange,
         currency: saved.currency ?? reference.currency,
         type: saved.type ?? reference.type,
-        isin: saved.isin ?? reference.isin,
+        isin,
       })
     }
   })

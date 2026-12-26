@@ -74,6 +74,7 @@ export const demoInstruments: DemoInstrument[] = examples.map(([ticker, name, ex
     mic: exchange === 'NASDAQ' ? 'XNGS' : exchange === 'NYSE' ? 'XNYS' : 'ARCX',
     ticker, name, exchange, ...metrics, price, difference: metrics.difference!, strategy: calculateSignal(metrics), collections, history,
     currency: 'USD',
+    isin: ticker === 'NVDA' ? 'US67066G1040' : undefined,
     type: ['SPY', 'QQQ', 'VTI', 'GLD'].includes(ticker) ? 'etf' : 'stock',
   }
 })

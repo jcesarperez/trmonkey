@@ -11,7 +11,7 @@ import { QuotaPanel } from './QuotaPanel'
 import { About } from './About'
 import { fixtureListings, fixtureSearch, EulerpoolSearch } from './instrumentSearch'
 import type { InstrumentMetadata } from './marketData'
-import { listingIdentity, isShareClass } from './marketData'
+import { listingIdentity, isShareClass, shareClassIsin } from './marketData'
 import { useHistoryQueue } from './useHistoryQueue'
 import { calculateTrend } from './trendMetrics'
 import { calculateSignal } from './strategy'
@@ -250,7 +250,15 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
     </div>
     <div className="detail-content">
       <section className="instrument-summary">
-        <div className="summary-identity"><div><h2>{[instrument.ticker, ...(instrument.aliases ?? [])].join(" / ")}</h2><p>{instrument.name}</p><small>{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic, instrument.source, instrument.currency, instrument.type && message[instrument.type], isShareClass(instrument.id) && instrument.isin, instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}</small></div>
+        <div className="summary-identity">
+          <div>
+            <h2>{[instrument.ticker, ...(instrument.aliases ?? [])].join(" / ")}</h2>
+            <p>{instrument.name}</p>
+            <small>{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic,
+              instrument.source, instrument.currency, instrument.type && message[instrument.type],
+              instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}</small>
+            {instrument.isin && <small className="isin">ISIN {instrument.isin}</small>}
+          </div>
           <div className="quote">{quote}{change !== undefined && <small className={change >= 0 ? 'positive' : 'negative'}>{new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', maximumFractionDigits: 2 }).format(change)} {message.dailyChange}</small>}
             <HistoryDate instrument={instrument} language={language} message={message} />
           </div></div>
@@ -321,10 +329,12 @@ export function App({ initialLanguage, initialTheme, demo = false, initialDemo =
   const baseInstruments = demo ? discovered : [
     ...saved.map(item => {
       const reference = fixtureListings.find(instrument => instrument.id === item.id)
+      const listing = discovered.find(example => example.id === item.id)
       const instrument = {
         ...(!isShareClass(item.id) && listingIdentity(item.id).type ? listingIdentity(item.id) : undefined),
-        ...discovered.find(example => example.id === item.id),
+        ...listing,
         ...item,
+        isin: item.isin ?? listing?.isin ?? shareClassIsin(item.id) ?? reference?.isin,
         source: item.source === 'Eulerpool' ? item.source : undefined,
       }
       return { ...instrument, name: instrument.name ?? reference?.name, exchange: instrument.exchange ?? reference?.exchange,
@@ -416,6 +426,9 @@ export function App({ initialLanguage, initialTheme, demo = false, initialDemo =
   }
 
   function selectResult(metadata: InstrumentMetadata) {
+    if (!demo && metadata.isin && saved.some(item => item.id === metadata.id && !item.isin)) {
+      void restoreSavedMetadata([metadata]).catch(() => { /* Keep the selected metadata in memory. */ })
+    }
     setInstruments(current => {
       const existing = current.find(item => item.id === metadata.id)
       if (!provider && existing) return current

@@ -2,6 +2,8 @@ export const minimumSearchLength = 3
 
 export type InstrumentId = string
 export const isShareClass = (id: InstrumentId) => id.startsWith('NAV:')
+export const shareClassIsin = (id: InstrumentId) => isShareClass(id) ? id.split(':')[1] : undefined
+
 export type InstrumentType = 'stock' | 'etf' | 'mutualFund'
 
 /** Identity and reference data for a market listing or NAV share class. */

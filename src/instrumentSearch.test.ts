@@ -1,6 +1,19 @@
 import { expect, test } from 'vitest'
-import { fixtureSearch, normalizeListings } from './instrumentSearch'
+import { fixtureSearch, normalizeListings, rankListings } from './instrumentSearch'
 import { visibleInstruments, defaultOptions } from './instruments'
+
+test('ranks the US listing first for an exact US ISIN and company shares above related ETFs', async () => {
+  const [nvda] = await fixtureSearch.search('us67066g1040')
+  expect(nvda).toMatchObject({ id: 'XNGS:NVDA', currency: 'USD' })
+  const listings = normalizeListings([
+    { code: 'NVD', name: 'NVIDIA Corporation', type: 'Stock', exchange: 'F', currency: 'EUR', isin: nvda.isin },
+    { code: '3LNV', name: 'GraniteShares 3x Long NVIDIA Daily ETP', type: 'ETF', exchange: 'LSE', currency: 'USD' },
+    { code: 'NVDA', name: 'NVIDIA Corporation', type: 'Stock', exchange: 'US', venue: 'NASDAQ', currency: 'USD', isin: nvda.isin },
+  ])
+  expect(rankListings([listings[0], listings[2]], 'us67066g1040', new Set([listings[0].id])).map(item => item.ticker)).toEqual(['NVDA', 'NVD'])
+  expect(rankListings(listings, 'nvidia', new Set()).map(item => item.ticker)).toEqual(['NVDA', 'NVD', '3LNV'])
+  expect(rankListings(listings, '3lnv', new Set())[0].ticker).toBe('3LNV')
+})
 
 test('normalizes Eulerpool listing records and preserves separately quoted listings', () => {
   const apple = { code: 'AAPL', exchange: 'US', venue: 'NASDAQ', currency: 'USD', type: 'Common Stock' }

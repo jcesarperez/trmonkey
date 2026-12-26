@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto'
 import { expect, test, vi } from 'vitest'
 import { EulerpoolSearch } from './instrumentSearch'
+import { MarketDataError } from './marketData'
 
 const metadata = { exchange: 'XETRA', venue: 'XETRA', code: 'XNAS', name: 'Xtrackers NASDAQ 100 UCITS ETF 1C', isin: 'IE00BMFKG444', currency: 'EUR', type: 'ETF' }
 const throughSessionDate = '2026-12-22'
@@ -9,6 +10,34 @@ const days = Array.from({ length: 550 }, (_, index) => new Date(Date.parse(throu
 const eod = days.map((date, index) => ({ exchange: 'XETRA', code: 'XNAS', date, close: 59.44 - index / 100 }))
 const chart = { currency: 'EUR', t: days.map(date => Date.parse(date) / 1000), c: eod.map(row => row.close) }
 const request = { instrumentId: 'XETR:XNAS:etf:EUR', sessions: 500, throughSessionDate }
+
+test('recovers a missing US listing by exact ISIN and checks the quoted listing', async () => {
+  const provider = new EulerpoolSearch('fixture-key')
+  const isin = 'US67066G1040'
+  const foreign = { code: 'NVD', exchange: 'F', currency: 'EUR', type: 'Stock', isin }
+  const us = { code: 'NVDA', exchange: 'US', venue: 'NASDAQ', currency: 'USD', type: 'Stock' }
+  const mock = vi.spyOn(provider as unknown as { request(path: string): Promise<unknown> }, 'request')
+    .mockResolvedValueOnce([foreign])
+    .mockResolvedValueOnce({ results: [{ ticker: 'NVD.F', isin }, { ticker: 'NVDA', isin }] })
+    .mockResolvedValueOnce([us])
+  try {
+    expect(await provider.search(isin.toLowerCase())).toMatchObject([{ id: 'XNGS:NVDA', isin }, { ticker: 'NVD' }])
+    expect(mock.mock.calls.map(([path]) => path)).toEqual([
+      'market/global/tickers?isin=US67066G1040&limit=100',
+      'equity/search?q=US67066G1040',
+      'market/global/tickers?code=NVDA&exchange=US&limit=100',
+    ])
+    mock.mockResolvedValueOnce([{ ...us, isin }])
+    expect(await provider.search(isin)).toHaveLength(1)
+    expect(mock).toHaveBeenCalledTimes(4)
+    mock.mockResolvedValueOnce([foreign]).mockRejectedValueOnce(new MarketDataError('rateLimited'))
+    expect(await provider.search(isin)).toMatchObject([{ ticker: 'NVD', isin }])
+    mock.mockResolvedValueOnce([foreign])
+      .mockResolvedValueOnce({ results: [{ ticker: 'NVDA', isin }] })
+      .mockResolvedValueOnce([{ ...us, isin: 'US0378331005' }])
+    expect(await provider.search(isin)).toMatchObject([{ ticker: 'NVD', isin }])
+  } finally { provider.disconnect() }
+})
 
 test('searches by a single name term and filters the candidate listings locally', async () => {
   const provider = new EulerpoolSearch('fixture-key')

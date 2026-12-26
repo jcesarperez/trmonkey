@@ -40,6 +40,7 @@ test('the welcome demo shows examples and keeps changes out of saved collections
     expect(container.querySelectorAll('.instrument-row').length).toBeGreaterThan(1)
     const row = [...container.querySelectorAll('.instrument-row')].find(item => item.textContent?.includes('NVDA'))
     await act(async () => row!.querySelector('button')!.click())
+    expect(container.querySelector('.summary-identity .isin')?.textContent).toBe('ISIN US67066G1040')
     const portfolio = container.querySelector<HTMLButtonElement>('.collection-button')!
     await act(async () => portfolio.click())
     expect(portfolio.getAttribute('aria-pressed')).toBe('false')
@@ -81,6 +82,7 @@ test('loads saved listing and NAV metrics before detail is opened, continuing pa
     expect((await collectionDatabase.instruments.get('XNGS:NVDA'))?.name).toBe('NVIDIA')
     expect(container.querySelector('.workspace')?.classList.contains('has-detail')).toBe(false)
     await act(async () => row('CNDX')?.querySelector('button')?.click())
+    expect(container.querySelector('.summary-identity .isin')?.textContent).toBe('ISIN IE00B53SZB19')
     expect(container.querySelector('.workspace')?.classList.contains('has-detail')).toBe(true)
     expect(listingHistory).toHaveBeenCalledTimes(3)
   } finally {

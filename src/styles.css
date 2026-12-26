@@ -75,7 +75,10 @@ button { color: inherit; }
 .search-dropdown button:hover, .active-result { background: var(--hover); }
 .search-identity, .search-meta { display: flex; flex-direction: column; gap: 3px; }
 .search-identity span, .search-meta, .no-results { color: var(--muted); font-size: 12px; }
+.search-identity, .search-meta { min-width: 0; overflow-wrap: anywhere; }
 .search-meta { text-align: right; }
+.search-collections { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.search-collections .membership { background: transparent; border: 1px solid var(--border); color: var(--accent); }
 .no-results { padding: 14px; }
 .workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); padding: 20px 28px 28px; gap: 16px; }
 .workspace.has-detail { grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); }
@@ -148,6 +151,8 @@ button { color: inherit; }
 .summary-identity h2 { font-size: 26px; font-weight: 700; letter-spacing: -.5px; line-height: 1.1; }
 .summary-identity p { margin-top: 4px; font-size: 14px; }
 .summary-identity small, .summary-status small { font-size: 11px; color: var(--muted); }
+.summary-identity > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.summary-identity .isin { display: block; margin-top: 2px; user-select: text; }
 .quote { color: var(--muted); font-size: 19px; font-variant-numeric: tabular-nums; }
 .quote small { display: block; text-align: right; white-space: nowrap; }
 .summary-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 16px; }

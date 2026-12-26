@@ -10,6 +10,26 @@ export function listingMetadata({ id, ticker, mic, name, exchange, currency, typ
 
 export const fixtureListings = demoInstruments.map(listingMetadata)
 
+const usMarkets = new Set(['XNGS', 'XNYS', 'ARCX'])
+
+export function rankListings(listings: InstrumentMetadata[], query: string, savedIds: Set<string>) {
+  const term = query.trim().toUpperCase()
+  function relevance(item: InstrumentMetadata) {
+    if ([item.isin, item.ticker, ...(item.aliases ?? [])].some(value => value?.toUpperCase() === term)) return 0
+    const name = item.name?.toUpperCase()
+    if (name === term) return 1
+    if (name?.startsWith(term + ' ')) return 2
+    if (name?.startsWith(term)) return 3
+    return 4
+  }
+  function marketPreference(item: InstrumentMetadata) {
+    if (item.isin === term && term.startsWith('US') && usMarkets.has(item.mic)) return 0
+    if (savedIds.has(item.id)) return 1
+    return usMarkets.has(item.mic) ? 2 : 3
+  }
+  return [...listings].sort((a, b) => relevance(a) - relevance(b) || marketPreference(a) - marketPreference(b))
+}
+
 function searchTerms(query: string) {
   return query.trim().toLowerCase().split(/\s+/)
 }
@@ -67,14 +87,14 @@ export function normalizeListings(data: unknown): InstrumentMetadata[] {
     let exchangeCode = field(row.exchange)?.toUpperCase() ?? ''
     const venue = field(row.venue)?.toUpperCase()
     if (exchangeCode === 'US') {
-      if (venue && (/NASDAQ|^NMS$|^NGS$|^NCM$|^XNAS$|^XNGS$/.test(venue))) exchangeCode = 'NASDAQ'
+      if (venue && (/NASDAQ|^NMS$|^NGS$|^NCM$|^XNAS$|^XNGS$|^XNMS$|^XNCM$/.test(venue))) exchangeCode = 'NASDAQ'
       else if (venue && /ARCA|ARCX/.test(venue)) exchangeCode = 'ARCA'
       else if (venue && /NYSE|XNYS/.test(venue)) exchangeCode = 'NYSE'
     }
     const exchange = exchanges[exchangeCode]
     if (!exchange) continue
     const mic = exchange.mic
-    const legacy = ['XNGS', 'XNYS', 'ARCX'].includes(mic) && currency === 'USD'
+    const legacy = usMarkets.has(mic) && currency === 'USD'
     const id = legacy ? `${mic}:${ticker}` : `${mic}:${ticker}:${type}:${currency}`
     listings.set(id, { id, ticker, mic, currency, isin, type, name: field(row.name), exchange: exchange.name, source: 'Eulerpool' })
   }
@@ -241,10 +261,41 @@ export class EulerpoolSearch implements MarketDataSource {
     for (const item of results) this.metadata.set(item.id, item)
     return results
   }
+  private async searchByIsin(isin: string, signal?: AbortSignal) {
+    const results = (await this.lookup(new URLSearchParams({ isin, limit: '100' }), signal))
+      .filter(item => !item.isin || item.isin === isin)
+      .map(item => ({ ...item, isin }))
+    if (!isin.startsWith('US') || results.some(item => usMarkets.has(item.mic))) return results
+
+    try {
+      const listing = await this.findUsListing(isin, signal)
+      return listing ? [listing, ...results] : results
+    } catch (error) {
+      if (results.length && error instanceof MarketDataError && error.code !== 'authentication') return results
+      throw error
+    }
+  }
+
+  private async findUsListing(isin: string, signal?: AbortSignal) {
+    // The global catalog can omit the US listing in an ISIN search. Resolve the
+    // ticker separately and verify the venue and currency before offering it.
+    const response = await this.request('equity/search?q=' + isin, signal, false, 900000) as { results?: unknown }
+    if (!Array.isArray(response?.results)) return
+    const code = rows(response.results)
+      .filter(row => field(row?.isin)?.toUpperCase() === isin)
+      .map(row => field(row.ticker)?.toUpperCase())
+      .find(ticker => ticker && /^[A-Z0-9-]+$/.test(ticker))
+    if (!code) return
+    const candidates = await this.lookup(new URLSearchParams({ code, exchange: 'US', limit: '100' }), signal)
+    const listing = candidates.find(item => item.ticker === code && usMarkets.has(item.mic) &&
+      item.currency === 'USD' && (!item.isin || item.isin === isin))
+    return listing && { ...listing, isin }
+  }
+
   async search(query: string, signal?: AbortSignal) {
     const normalized = query.trim().toUpperCase()
     if (normalized.length < minimumSearchLength) return []
-    if (isinPattern.test(normalized)) return this.lookup(new URLSearchParams({ isin: normalized, limit: '100' }), signal)
+    if (isinPattern.test(normalized)) return this.searchByIsin(normalized, signal)
     const terms = searchTerms(query)
     if (terms.length > 1) {
       // Fetch one candidate set, then match the remaining terms across listing fields.

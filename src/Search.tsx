@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { MarketDataError, minimumSearchLength, isShareClass, type InstrumentMetadata } from './marketData'
 import type { Instrument } from './instruments'
-import { listingMetadata, matchingListings, type InstrumentSearch } from './instrumentSearch'
+import { listingMetadata, matchingListings, rankListings, type InstrumentSearch } from './instrumentSearch'
 import type { Messages } from './messages'
 
 export function errorText(error: unknown, message: Messages) {
@@ -20,12 +20,13 @@ export function Search({ instruments, source, message, onSelect }: {
   const normalized = query.trim().toLowerCase()
   const shown = open && normalized.length > 0
   const current = response?.query === normalized && response.source === source && response.attempt === attempt ? response : undefined
-  const results = current?.results?.slice() ?? []
+  let results = current?.results?.slice() ?? []
   if (current) {
     const saved = instruments.filter(item => item.collections.length)
     for (const item of matchingListings(saved, normalized)) {
       if (!results.some(result => result.id === item.id)) results.push(listingMetadata(item))
     }
+    results = rankListings(results, normalized, new Set(saved.map(item => item.id)))
   }
   const activeResult = results[active]
 
@@ -77,12 +78,21 @@ export function Search({ instruments, source, message, onSelect }: {
     {shown && <div className="search-dropdown">
       <div id="search-results" role="listbox" aria-label={message.search} aria-busy={normalized.length >= minimumSearchLength && !current}>
         {results.map((instrument, index) => {
-          const collections = instruments.find(item => item.id === instrument.id)?.collections ?? []
+          const saved = instruments.find(item => item.id === instrument.id)
+          const collections = saved?.collections ?? []
+          const market = isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic
+          const metadata = [market, instrument.source, instrument.currency,
+            instrument.type && message[instrument.type], instrument.isin ?? saved?.isin,
+            instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`]
           return <button key={instrument.id} id={'result-' + instrument.id} role="option" tabIndex={-1}
             aria-selected={index === active} className={index === active ? 'active-result' : ''} onMouseDown={event => event.preventDefault()} onClick={() => select(instrument)}>
             <span className="search-identity"><strong>{[instrument.ticker, ...(instrument.aliases ?? [])].join(" / ")}</strong><span>{instrument.name ?? instrument.ticker}</span></span>
-            <span className="search-meta">{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic, instrument.source, instrument.currency, instrument.type && message[instrument.type], instrument.isin, instrument.requiredPlan && `${message.plan}: ${instrument.requiredPlan}`].filter(Boolean).join(' · ')}
-              <span className="membership">{collections.map(collection => message[collection]).join(' · ')}</span></span>
+            <span className="search-meta">
+              <span>{metadata.filter(Boolean).join(' · ')}</span>
+              {collections.length > 0 && <span className="search-collections">
+                {collections.map(collection => <span className="membership" key={collection}>{message[collection]}</span>)}
+              </span>}
+            </span>
           </button>
         })}
       </div>

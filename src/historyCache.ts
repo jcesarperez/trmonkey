@@ -58,8 +58,10 @@ export function validSnapshot(snapshot: Snapshot, request: Pick<DailyHistoryRequ
   const { type, currency } = listingIdentity(instrumentId)
   const nav = isShareClass(instrumentId)
   if (history.currency !== (nav ? instrumentId.split(':')[2] : currency)) return false
-  if (nav ? history.priceBasis !== 'nav' : history.priceBasis !== 'splitAdjusted' &&
-    !(type === 'etf' && history.priceBasis === 'providerQuote')) return false
+  const validBasis = nav ? history.priceBasis === 'nav' :
+    ['splitAdjusted', 'splitAndDividendAdjusted', 'raw'].includes(history.priceBasis) ||
+    (type === 'etf' && history.priceBasis === 'providerQuote')
+  if (!validBasis) return false
   return history.prices.every((price, index, prices) =>
     price && Number.isFinite(price.close) && price.close > 0 && validDate(price.sessionDate) &&
     price.sessionDate <= history.throughSessionDate && (!index || price.sessionDate > prices[index - 1].sessionDate))

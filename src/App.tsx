@@ -271,7 +271,15 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
       </section>
       {loading ? <p role="status" className="no-results">{message.historyLoading}</p> : instrument.history ? <>
         <PriceChart history={instrument.history} missingSessions={instrument.missingSessions} metrics={instrument} theme={theme} message={message} language={language} illustrative={illustrative} source={instrument.source} nav={instrument.priceBasis === 'nav'} />
-        {!illustrative && <p className="signal-rules">{instrument.priceBasis === 'nav' ? message.navCoverage : instrument.priceBasis === 'providerQuote' ? message.quoteCoverage : message.historyCoverage} {instrument.history.length < 200 && message.insufficientHistory} {instrument.sourceUrl && <a href={instrument.sourceUrl} target="_blank" rel="noopener noreferrer">{message.originalSource}</a>}</p>}
+        {!illustrative && <p className="signal-rules">
+          {instrument.priceBasis === 'nav' && message.navCoverage}
+          {instrument.priceBasis === 'providerQuote' && message.quoteCoverage}
+          {instrument.priceBasis === 'splitAndDividendAdjusted' && message.adjustedCoverage}
+          {instrument.priceBasis === 'raw' && message.rawCoverage}
+          {(!instrument.priceBasis || instrument.priceBasis === 'splitAdjusted') && message.historyCoverage}
+          {' '}{instrument.history.length < 200 && message.insufficientHistory}
+          {' '}{instrument.sourceUrl && <a href={instrument.sourceUrl} target="_blank" rel="noopener noreferrer">{message.originalSource}</a>}
+        </p>}
       </> : !error && <p className="no-results">{message.noHistory}</p>}
       {Boolean(error) && <div role="alert" className="no-results">
         <p>{!instrument.history && isShareClass(instrument.id) && error instanceof Error && error.message === 'unavailable' ? message.navUnavailable : errorText(error, message)}</p>

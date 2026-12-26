@@ -100,25 +100,29 @@ function completeHistory(request: DailyHistoryRequest, currency: string, basis: 
 }
 
 export function normalizeStockHistory(data: unknown, splits: unknown, request: DailyHistoryRequest, symbol: string, currency: string) {
-  const events = rows(splits).map(row => {
+  const prices = rows(data)
+  // Use one price basis for the entire series when corporate actions are unavailable.
+  const adjusted = splits === undefined && prices.every(row => price(row.adjusted_close) !== undefined)
+  const basis = splits !== undefined ? 'splitAdjusted' : adjusted ? 'splitAndDividendAdjusted' : 'raw'
+  const events = splits === undefined ? [] : rows(splits).map(row => {
     const sessionDate = date(row.execution_date), factor = price(row.factor)
     if (row.symbol !== symbol || normalizeCurrency(row.currency) !== currency || !sessionDate || !factor) throw new MarketDataError('invalidResponse')
     return { sessionDate, factor }
   })
-  const observations = rows(data).map(row => {
-    const sessionDate = date(row.date), close = price(row.close)
+  const observations = prices.map(row => {
+    const sessionDate = date(row.date), close = price(adjusted ? row.adjusted_close : row.close)
     if (row.symbol !== symbol || normalizeCurrency(row.currency) !== currency || !sessionDate || close === undefined) throw new MarketDataError('invalidResponse')
     const adjustment = events.filter(event => event.sessionDate > sessionDate && event.sessionDate <= request.throughSessionDate).reduce((factor, event) => factor * event.factor, 1)
     return { sessionDate, close: close / adjustment }
   })
-  return completeHistory(request, currency, 'splitAdjusted', observations)
+  return completeHistory(request, currency, basis, observations)
 }
 
 /** Global EOD identifies the actual exchange and ticker; the currency comes from that listing. */
 export function normalizeEodHistory(data: unknown, splits: unknown, request: DailyHistoryRequest, exchange: string, ticker: string, symbol: string, currency: string) {
   const observations = rows(data).map(row => {
     if (row.exchange !== exchange || row.code !== ticker || (row.currency !== undefined && normalizeCurrency(row.currency) !== currency)) throw new MarketDataError('invalidResponse')
-    return { symbol, currency, date: row.date, close: row.close }
+    return { symbol, currency, date: row.date, close: row.close, adjusted_close: row.adjusted_close }
   })
   return normalizeStockHistory(observations, splits, request, symbol, currency)
 }
@@ -175,6 +179,7 @@ export class EulerpoolSearch implements MarketDataSource {
   private histories = new Map<string, Snapshot>()
   private pending = new Map<string, Promise<DailyHistory>>()
   private metadata = new Map<string, InstrumentMetadata>()
+  private actionsUnavailable = false
   constructor(private key: string, readonly revision?: string) {
     this.scope = accountScope(key)
     this.quota = new EulerpoolQuota(this.scope)
@@ -187,6 +192,7 @@ export class EulerpoolSearch implements MarketDataSource {
     this.histories.clear()
     this.pending.clear()
     this.metadata.clear()
+    this.actionsUnavailable = false
   }
 
   async clear() {
@@ -211,6 +217,11 @@ export class EulerpoolSearch implements MarketDataSource {
       const data = await response.json().catch(() => null)
       await this.quota.record(reservation, response, data?.code)
       if (!response.ok) {
+        if (response.status === 403 && path.startsWith('market/global/splits?') &&
+          data?.code === 'addon_required' && data.addon === 'actions') {
+          this.actionsUnavailable = true
+          return undefined
+        }
         if (response.status === 401) { if (!validation) this.onAuthenticationFailure?.(); throw new MarketDataError('authentication') }
         throw new MarketDataError(response.status === 403 ? 'notEntitled' : response.status === 404 || response.status === 400 ? 'unavailable' : response.status >= 500 ? 'network' : 'invalidResponse')
       }
@@ -358,6 +369,7 @@ export class EulerpoolSearch implements MarketDataSource {
       const symbol = `${code}:${ticker}`
       if (type === 'mutualFund') throw new MarketDataError('unavailable')
       const splitPath = 'market/global/splits?' + new URLSearchParams({ symbol, from, to: request.throughSessionDate, limit: '100' })
+      const getSplits = () => this.actionsUnavailable ? undefined : this.request(splitPath, signal, false, 86400000)
       const europeanEtf = type === 'etf' && Boolean(exchanges[code].suffix)
       const requiresCurrency = currency === 'GBP' || currency === 'GBX'
       if (europeanEtf) {
@@ -374,7 +386,7 @@ export class EulerpoolSearch implements MarketDataSource {
         try {
           const eod = await this.request(`market/global/eod/${encodeURIComponent(eodExchange)}/${encodeURIComponent(ticker)}?${params}`, signal)
           if (rows(eod).length >= (europeanEtf ? minimum : 1)) {
-            const splits = await this.request(splitPath, signal, false, 86400000)
+            const splits = await getSplits()
             preferred = normalizeEodHistory(eod, splits, request, eodExchange, ticker, symbol, currency)
           }
         } catch (error) {
@@ -404,7 +416,7 @@ export class EulerpoolSearch implements MarketDataSource {
           } else {
             const data = await this.request(`market/global/prices/${encodeURIComponent(symbol)}?${params}`, signal)
             if (!rows(data).length) throw new MarketDataError('unavailable')
-            const splits = await this.request(splitPath, signal, false, 86400000)
+            const splits = await getSplits()
             fallback = normalizeStockHistory(data, splits, request, symbol, currency)
           }
           history = fallback

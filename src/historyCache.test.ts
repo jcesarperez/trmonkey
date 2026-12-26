@@ -44,6 +44,32 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+test('uses adjusted closes when the Free plan blocks splits and reuses the result on reload', async () => {
+  const provider = connect()
+  const adjusted = eod.map(row => ({ ...row, code: 'NVDA', adjusted_close: row.close / 2 }))
+  const stock = { ...request, instrumentId: 'XNGS:NVDA' }
+  fetchMock.mockResolvedValueOnce(Response.json(adjusted))
+    .mockResolvedValueOnce(Response.json({ code: 'addon_required', addon: 'actions', plan: 'free' }, { status: 403 }))
+  const history = await provider.dailyHistory(stock)
+  expect(history.priceBasis).toBe('splitAndDividendAdjusted')
+  expect(history.prices.at(-1)?.close).toBe(adjusted[1].adjusted_close)
+  expect(await connect().dailyHistory(stock)).toEqual(history)
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+
+  fetchMock.mockResolvedValueOnce(Response.json([{ exchange: 'US', code: 'ANT', date: '2026-12-21', close: 100 }]))
+    .mockResolvedValueOnce(Response.json([{ symbol: 'NASDAQ:ANT', currency: 'USD', date: request.throughSessionDate, close: 101 }]))
+  const short = await provider.dailyHistory({ ...request, instrumentId: 'XNGS:ANT' })
+  expect(short).toMatchObject({ priceBasis: 'raw', prices: [{ sessionDate: request.throughSessionDate, close: 101 }] })
+  expect(fetchMock).toHaveBeenCalledTimes(4)
+})
+
+test('keeps a generic forbidden split request distinct from a missing add-on', async () => {
+  fetchMock.mockResolvedValueOnce(Response.json(eod))
+    .mockResolvedValueOnce(Response.json({}, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({}, { status: 403 }))
+  await expect(connect().dailyHistory(request)).rejects.toMatchObject({ code: 'notEntitled' })
+})
+
 test('stores history automatically and reuses it on reload, including smaller requests', async () => {
   const provider = connect()
   const original = await provider.dailyHistory(request)

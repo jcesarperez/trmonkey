@@ -96,6 +96,14 @@ Use the unadjusted `nav` value and the exact share-class currency from reference
 - `src/App.history.test.tsx` verifies saved collections and automatic metric loading with mocked data.
 - `http://localhost:5173/?demo` provides local illustrative data without provider requests. Use it for layout, responsiveness, languages and themes.
 
+On December 26, 2026, both US price routes returned HTTP 200 while the Free account's split request returned HTTP 403 with this minimal response:
+
+```json
+{"code":"addon_required","addon":"actions","plan":"free"}
+```
+
+After this response, skip further split requests for the active provider session. Use the complete `adjusted_close` series (splits and dividends) when available, otherwise use raw closes throughout. Label the basis in the detail view. Other permission failures still require normal error handling.
+
 Responses can be empty arrays even with HTTP 200. HTTP 401, 403, 404 and 429 must be handled without corrupting saved data. When testing quota failures locally, mock the status and retry information instead of deliberately exhausting the account.
 
 ### Browser access to quota headers

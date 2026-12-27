@@ -4,6 +4,7 @@ import { CredentialStorageError, readCredential, replaceCredential, type Credent
 import { EulerpoolSearch } from './instrumentSearch'
 import { MarketDataError } from './marketData'
 import { hasCachedHistory } from './historyCache'
+import { track } from './analytics'
 
 type Connection = { revision: string; provider?: EulerpoolSearch; error?: unknown }
 
@@ -93,6 +94,7 @@ export function useConnection() {
       validated.current = { revision: record.revision, provider }
       try {
         if (!await replaceCredential(revision, record)) throw new CredentialStorageError()
+        track('connection_succeeded')
       } catch {
         validated.current = undefined
         throw new CredentialStorageError()

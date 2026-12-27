@@ -5,6 +5,7 @@ import { KeyForm, Preferences, RemoveKey, connectionErrorText } from './Credenti
 import { messages, type Language } from './messages'
 import { applyTheme, saveTheme, type Theme } from './theme'
 import { useConnection } from './useConnection'
+import { track } from './analytics'
 
 export function ConnectionApp({ initialLanguage, initialTheme }: { initialLanguage: Language; initialTheme: Theme }) {
   const [language, setLanguage] = useState(initialLanguage)
@@ -61,7 +62,10 @@ export function ConnectionApp({ initialLanguage, initialTheme }: { initialLangua
             <li><div><h3>{message.copyKey}</h3><p>{message.copyKeyHint}</p><a href="https://eulerpool.com/developers/dashboard" target="_blank" rel="noopener noreferrer">{message.openApiKey} ↗</a></div></li>
             <li><div><h3>{message.configureKey}</h3><KeyForm message={message} onConfigure={connection.configure} /></div></li>
           </ol>
-          <div className="demo-choice"><button className="reset-button" onClick={() => setDemo(true)}>{message.exploreDemo}</button><p>{message.demoWarning}</p></div>
+          <div className="demo-choice"><button className="reset-button" onClick={() => {
+            setDemo(true)
+            track('demo_started')
+          }}>{message.exploreDemo}</button><p>{message.demoWarning}</p></div>
         </>}
       </section>
     </div>

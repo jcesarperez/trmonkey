@@ -1,4 +1,5 @@
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { track, type Mode } from './analytics'
 import { MarketDataError, minimumSearchLength, isShareClass, type InstrumentMetadata } from './marketData'
 import type { Instrument } from './instruments'
 import { listingMetadata, matchingListings, rankListings, type InstrumentSearch } from './instrumentSearch'
@@ -9,7 +10,8 @@ export function errorText(error: unknown, message: Messages) {
   return error.code === 'rateLimited' ? message.rateLimited + ' ' + (error.retryAfter ?? 60) + ' s.' : message[error.code]
 }
 
-export function Search({ instruments, source, message, onSelect }: {
+export function Search({ instruments, source, message, onSelect, mode }: {
+  mode: Mode
   instruments: Instrument[]; source: InstrumentSearch; message: Messages; onSelect: (instrument: InstrumentMetadata) => void
 }) {
   const [query, setQuery] = useState('')
@@ -29,6 +31,14 @@ export function Search({ instruments, source, message, onSelect }: {
     results = rankListings(results, normalized, new Set(saved.map(item => item.id)))
   }
   const activeResult = results[active]
+  const reported = useRef<typeof response>(undefined)
+
+  useEffect(() => {
+    if (shown && current?.results && reported.current !== current) {
+      reported.current = current
+      track('search_completed', mode)
+    }
+  }, [shown, current, mode])
 
   useEffect(() => {
     if (!open || normalized.length < minimumSearchLength) return

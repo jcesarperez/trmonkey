@@ -17,6 +17,8 @@ Choose **Explore demonstration** on the welcome screen. Open **NVIDIA** and swit
 
 Your browser stores your lists, preferences, key and cached prices on this device. Requests go directly to [Eulerpool](https://eulerpool.com/). The user menu lets you change or remove your key and check usage against the free plan’s 100 daily and 1,000 monthly requests.
 
+The published app uses Umami Cloud to count visits and actions when analytics is enabled. Shared actions include the demo or connected mode. The app omits search terms, instrument details, credentials, query strings, fragments and referrers from analytics.
+
 ## Read the signals
 
 **SMA 50** is the average closing price over 50 sessions. A value of **+5%** in **vs SMA 50** means the latest close is 5% above that average.
@@ -34,3 +36,11 @@ If your Eulerpool plan excludes corporate actions, TRMonkey uses prices adjusted
 We track work in [GitHub issues](https://github.com/jcesarperez/trmonkey/issues) and use trunk-based development on `develop`. We [explore data sources](docs/market-data-contract.md) and build small proofs of concept. We use Matt Pocock’s `improve-codebase-architecture` skill to find ways to simplify modules and make them easier to test. His `retro` skill helps identify improvements to our workflow after a session.
 
 We test every UI change locally in Codex’s integrated browser on desktop and mobile layouts. Vitest checks calculations with fixed histories and provider behavior with mocked responses. CI runs the tests and production build before releases from `main`.
+
+### Verify analytics after deployment
+
+Set the GitHub Actions variable `UMAMI_WEBSITE_ID` to the public website ID from Umami Cloud before the Pages build. An empty value disables analytics. Tracking runs only on the published TRMonkey site.
+
+Open the published app once in a fresh browser profile. Enter the demo, search for NVIDIA, open the result, remove it from Portfolio and add it back. Apply one filter. Check for one pageview and one occurrence each of `demo_started`, `search_completed`, `chart_opened`, `instrument_added` and `filter_applied`. The last four events should have `mode=demo`.
+
+In Umami, compare unique visitors and event totals for each action over weekly and monthly date ranges. Filter shared actions by `mode` to compare demo and connected use. Visitor counts are estimates because Umami's default identifier depends on the network and browser and rotates monthly. [Metric definitions](https://docs.umami.is/docs/metric-definitions)

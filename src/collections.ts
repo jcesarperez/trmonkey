@@ -26,6 +26,7 @@ export function toggleMembership(metadata: InstrumentMetadata, collection: Colle
       ? current.filter(item => item !== collection) : [...current, collection]
     if (collections.length) await collectionDatabase.instruments.put({ id, ticker, mic, isin: metadata.isin, aliases: metadata.aliases, currency: metadata.currency, type: metadata.type, name: metadata.name, exchange: metadata.exchange, source: metadata.source, collections })
     else await collectionDatabase.instruments.delete(id)
+    return collections.includes(collection)
   })
 }
 

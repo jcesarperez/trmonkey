@@ -16,6 +16,7 @@ import { useHistoryQueue } from './useHistoryQueue'
 import { calculateTrend } from './trendMetrics'
 import { calculateSignal } from './strategy'
 import { historyDatabase } from './historyCache'
+import { track, type Mode } from './analytics'
 
 export type { Language } from './messages'
 
@@ -128,7 +129,7 @@ function UserMenu({ message, theme, language, onTheme, onLanguage, provider, onC
   </details>
 }
 
-function FilterMenu({ options, onChange, message }: { options: ListOptions; onChange: (options: ListOptions) => void; message: Messages }) {
+function FilterMenu({ options, onChange, message, mode }: { options: ListOptions; onChange: (options: ListOptions) => void; message: Messages; mode: Mode }) {
   const menu = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     function closeOutside(event: PointerEvent) {
@@ -138,11 +139,17 @@ function FilterMenu({ options, onChange, message }: { options: ListOptions; onCh
     return () => document.removeEventListener('pointerdown', closeOutside)
   }, [])
 
+  function applyFilter(next: ListOptions, active: boolean) {
+    onChange(next)
+    if (active) track('filter_applied', mode)
+  }
+
   function checks<K extends 'collections' | 'trends' | 'signals'>(key: K, values: ListOptions[K]) {
     return values.map(value => {
       const current = options[key] as string[]
       return <label key={value}><input type="checkbox" checked={current.includes(value)} onChange={() => {
-        onChange({ ...options, [key]: current.includes(value) ? current.filter(item => item !== value) : [...current, value] })
+        const selected = current.includes(value) ? current.filter(item => item !== value) : [...current, value]
+        applyFilter({ ...options, [key]: selected }, selected.length < values.length)
       }} />{message[value]}</label>
     })
   }
@@ -157,9 +164,9 @@ function FilterMenu({ options, onChange, message }: { options: ListOptions; onCh
     <div className="filter-popover">
       <fieldset><legend>{message.collections}</legend>{checks('collections', ['portfolio', 'watchlist'])}</fieldset>
       <fieldset><legend>{message.trend}</legend>{checks('trends', trends)}
-        <label><input type="checkbox" checked={options.unknownTrend} onChange={event => onChange({ ...options, unknownTrend: event.target.checked })} />{message.missingData}</label></fieldset>
+        <label><input type="checkbox" checked={options.unknownTrend} onChange={event => applyFilter({ ...options, unknownTrend: event.target.checked }, !event.target.checked)} />{message.missingData}</label></fieldset>
       <fieldset><legend>{message.signal}</legend>{checks('signals', signals)}
-        <label><input type="checkbox" checked={options.unknownSignal} onChange={event => onChange({ ...options, unknownSignal: event.target.checked })} />{message.missingData}</label></fieldset>
+        <label><input type="checkbox" checked={options.unknownSignal} onChange={event => applyFilter({ ...options, unknownSignal: event.target.checked }, !event.target.checked)} />{message.missingData}</label></fieldset>
       <label className="sort-label">{message.sort}
         <select value={options.sort} onChange={event => onChange({ ...options, sort: event.target.value as Sort, direction: ['name', 'ticker'].includes(event.target.value) ? 'asc' : 'desc' })}>
           {(['name', 'ticker', 'difference', 'trend', 'signal'] as const).map(sort => <option key={sort} value={sort}>{message[sort]}</option>)}
@@ -186,7 +193,7 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
   return <>
     <div className="panel-heading">
       <h2>{message.myInstruments} <span className="instrument-count">{rows.length}</span>{demo && <span className="instrument-count">{message.demo}</span>}</h2>
-      <FilterMenu options={options} onChange={onOptions} message={message} />
+      <FilterMenu options={options} onChange={onOptions} message={message} mode={demo ? 'demo' : 'connected'} />
     </div>
     <div className="list-scroll">
       <div className="instrument-table" role="table" aria-label={message.myInstruments}>
@@ -323,6 +330,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialDemo =
   const restoreFocus = useRef(false)
   const metadataAttempts = useRef(new Set<string>())
   const message = messages[language]
+  const mode = demo ? 'demo' : 'connected'
   const savedIds = useMemo(() => saved.map(item => item.id), [saved])
   const queue = useHistoryQueue(provider, savedIds, selected, searchVersion)
   const results = queue.results
@@ -416,6 +424,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialDemo =
   }, [selected])
 
   function select(ticker: string, button?: HTMLButtonElement) {
+    if (ticker !== selected) track('chart_opened', mode)
     const instrument = baseInstruments.find(item => item.id === ticker)
     if (!demo && instrument) setInstruments(current => current.some(item => item.id === ticker) ? current : [...current, { ...instrument, collections: [] }])
     setSaveError(false)
@@ -461,11 +470,14 @@ export function App({ initialLanguage, initialTheme, demo = false, initialDemo =
     if (!demo) {
       setSaving(true)
       setSaveError(false)
-      try { await toggleMembership(detail, collection) }
+      try {
+        if (await toggleMembership(detail, collection)) track('instrument_added', mode)
+      }
       catch { setSaveError(true) }
       finally { setSaving(false) }
       return
     }
+    if (!detail.collections.includes(collection)) track('instrument_added', mode)
     setInstruments(current => current.map(instrument => instrument.id !== detailTicker ? instrument : {
       ...instrument,
       collections: instrument.collections.includes(collection)
@@ -479,7 +491,7 @@ export function App({ initialLanguage, initialTheme, demo = false, initialDemo =
         <img src="./monkey.svg" alt="" className="brand-mark" />
         <div><h1>trmonkey</h1><p>{message.tagline}</p></div>
       </div>
-      <div className="header-search" ref={searchRef}><Search key={searchVersion} instruments={instruments} source={provider ?? fixtureSearch} message={message} onSelect={selectResult} /></div>
+      <div className="header-search" ref={searchRef}><Search key={searchVersion} instruments={instruments} source={provider ?? fixtureSearch} message={message} onSelect={selectResult} mode={mode} /></div>
       <div className="settings">
         <UserMenu message={message} theme={theme} language={language} onTheme={next => {
           setTheme(next)

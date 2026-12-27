@@ -9,6 +9,7 @@ import { MarketDataError } from './marketData'
 import { useConnection } from './useConnection'
 import { toggleMembership, collectionDatabase } from './collections'
 import * as historyCache from './historyCache'
+import * as analytics from './analytics'
 
 const validation = vi.hoisted(() => ({ failures: new Map<string, unknown>(), calls: [] as string[], pending: undefined as Promise<void> | undefined }))
 vi.mock('./instrumentSearch', () => ({
@@ -63,6 +64,7 @@ afterEach(async () => {
 })
 
 test('validates, saves, reconnects on reload and synchronizes across subscribers', async () => {
+  const track = vi.spyOn(analytics, 'track')
   const first = await mountConnection()
   await until(() => expect(first.current.loading).toBe(false))
   expect(first.current.provider).toBeUndefined()
@@ -79,6 +81,7 @@ test('validates, saves, reconnects on reload and synchronizes across subscribers
     expect(secondary.current.provider).toBeDefined()
   })
   expect(validation.calls).toEqual(['fixture-valid', 'fixture-valid', 'fixture-valid'])
+  expect(track.mock.calls).toEqual([['connection_succeeded']])
   await toggleMembership({ id: 'XNGS:AAPL', ticker: 'AAPL', mic: 'XNGS' }, 'watchlist')
   const oldProvider = reloaded.current.provider!
   await act(async () => reloaded.current.remove())
@@ -160,6 +163,7 @@ test('allows cached startup during validation and keeps the saved account availa
 
 
 test('does not connect with an invalid first key or when persistence fails, and allows retry', async () => {
+  const track = vi.spyOn(analytics, 'track')
   const app = await mountConnection()
   await until(() => expect(app.current.loading).toBe(false))
   validation.failures.set('fixture-invalid', new MarketDataError('authentication'))
@@ -171,6 +175,7 @@ test('does not connect with an invalid first key or when persistence fails, and 
     expect(app.current.provider).toBeUndefined()
     expect(await readCredential()).toBeUndefined()
   } finally { write.mockRestore() }
+  expect(track).not.toHaveBeenCalled()
   await act(async () => app.current.configure('fixture-valid'))
   await until(() => expect(app.current.provider).toBeDefined())
 })

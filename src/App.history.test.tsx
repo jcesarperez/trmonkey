@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
-import { act } from 'react'
+import { act, StrictMode } from 'react'
+import * as analytics from './analytics'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import { App } from './App'
@@ -28,12 +29,13 @@ async function until(assertion: () => void) {
 }
 
 test('the welcome demo shows examples and keeps changes out of saved collections', async () => {
+  const track = vi.spyOn(analytics, 'track')
   await collectionDatabase.instruments.clear()
   await toggleMembership(demoInstruments[0], 'portfolio')
   const container = document.createElement('div')
   const root = createRoot(container)
   try {
-    await act(async () => root.render(<ConnectionApp initialLanguage="en" initialTheme="light" />))
+    await act(async () => root.render(<StrictMode><ConnectionApp initialLanguage="en" initialTheme="light" /></StrictMode>))
     await until(() => expect(container.textContent).toContain(messages.en.exploreDemo))
     await act(async () => container.querySelector<HTMLButtonElement>('.demo-choice button')!.click())
     expect(container.textContent).toContain(messages.en.demoWarning)
@@ -44,9 +46,81 @@ test('the welcome demo shows examples and keeps changes out of saved collections
     const portfolio = container.querySelector<HTMLButtonElement>('.collection-button')!
     await act(async () => portfolio.click())
     expect(portfolio.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => portfolio.click())
+    await act(async () => row!.querySelector('button')!.click())
+    const filter = container.querySelector<HTMLDetailsElement>('.filter-menu')!
+    await act(async () => filter.querySelector('summary')!.click())
+    for (const group of filter.querySelectorAll('fieldset')) {
+      await act(async () => group.querySelector('input')!.click())
+    }
+    await act(async () => filter.querySelector('input')!.click())
+    await act(async () => filter.querySelector('button')!.click())
+    expect(track.mock.calls).toEqual([
+      ['demo_started'], ['chart_opened', 'demo'], ['instrument_added', 'demo'],
+      ['filter_applied', 'demo'], ['filter_applied', 'demo'], ['filter_applied', 'demo'],
+    ])
     expect((await collectionDatabase.instruments.get(demoInstruments[0].id))?.collections).toEqual(['portfolio'])
   } finally {
+    track.mockRestore()
     await act(async () => root.unmount())
+    await collectionDatabase.instruments.clear()
+  }
+})
+
+test('counts only visible search responses, chart selections and committed additions in connected mode', async () => {
+  const track = vi.spyOn(analytics, 'track')
+  const provider = new EulerpoolSearch('fixture-key')
+  const listing = { id: 'XNGS:AAPL', ticker: 'AAPL', mic: 'XNGS', name: 'Apple' }
+  const search = vi.spyOn(provider, 'search')
+  const daily = vi.spyOn(provider, 'dailyHistory').mockImplementation(async request => history(request))
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  let finish!: (results: typeof listing[]) => void
+  search.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    .mockRejectedValueOnce(new MarketDataError('network'))
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([listing])
+  try {
+    await collectionDatabase.instruments.clear()
+    await act(async () => root.render(<StrictMode><App initialLanguage="es" initialTheme="dark" initialProvider={provider} /></StrictMode>))
+    const input = container.querySelector<HTMLInputElement>('.search input')!
+    const query = (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await query('first')
+    await until(() => expect(search).toHaveBeenCalledOnce())
+    await query('second')
+    await act(async () => finish([listing]))
+    await until(() => expect(container.textContent).toContain(messages.es.retry))
+    expect(track).not.toHaveBeenCalled()
+    await query('empty')
+    await until(() => expect(container.textContent).toContain(messages.es.noResults))
+    await query('apple')
+    await until(() => expect(container.querySelector('[role=option]')).not.toBeNull())
+    await act(async () => container.querySelector<HTMLButtonElement>('[role=option]')!.click())
+    await until(() => expect(container.querySelector('.chart-date')).not.toBeNull())
+    const buttons = container.querySelectorAll<HTMLButtonElement>('.collection-button')
+    const save = vi.spyOn(collectionDatabase.instruments, 'put').mockRejectedValueOnce(new Error('offline'))
+    await act(async () => buttons[0].click())
+    await until(() => expect(container.textContent).toContain(messages.es.saveError))
+    save.mockRestore()
+    for (const button of buttons) {
+      await act(async () => button.click())
+      await until(() => expect(button.getAttribute('aria-pressed')).toBe('true'))
+    }
+    await act(async () => buttons[0].click())
+    await until(() => expect(buttons[0].getAttribute('aria-pressed')).toBe('false'))
+    expect(track.mock.calls).toEqual([
+      ['search_completed', 'connected'], ['search_completed', 'connected'], ['chart_opened', 'connected'],
+      ['instrument_added', 'connected'], ['instrument_added', 'connected'],
+    ])
+    expect(search).toHaveBeenCalledTimes(4)
+    expect(daily).toHaveBeenCalledOnce()
+  } finally {
+    await act(async () => root.unmount())
+    provider.disconnect()
+    vi.restoreAllMocks()
     await collectionDatabase.instruments.clear()
   }
 })

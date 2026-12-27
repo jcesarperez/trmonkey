@@ -2,11 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { ConnectionApp } from './ConnectionApp'
+import { startAnalytics } from './analytics'
 import { demoInstruments, type Instrument } from './instruments'
 import type { Language } from './messages'
 import { applyTheme, getInitialTheme } from './theme'
 import './styles.css'
 
+startAnalytics()
 const initialTheme = getInitialTheme()
 applyTheme(initialTheme)
 let initialLanguage: Language = navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en'

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.2](https://github.com/jcesarperez/trmonkey/releases/tag/v0.2.2) · 2026-12-27
+
+- My instruments now sorts by ticker (A–Z) when you open the list or reset the filters.
+- TRMonkey now uses Umami Cloud to count visits and six actions, including starting the demo, connecting, searching, adding instruments, opening charts and applying filters.
+- Analytics distinguishes demo activity from connected use. It excludes API keys, search terms, instrument details, holdings and market data.
+
 ## [0.2.1](https://github.com/jcesarperez/trmonkey/releases/tag/v0.2.1) · 2026-12-26
 
 - Search now puts exact ticker and ISIN matches first. Searching for a company by name brings its shares ahead of related ETFs when the company name matches more closely.

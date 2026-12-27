@@ -12,7 +12,7 @@ Choose **Explore demonstration** on the welcome screen. Open **NVIDIA** and swit
 
 1. On the welcome screen, [create a free Eulerpool account](https://eulerpool.com/developers/register). Copy your personal API key from the [dashboard](https://eulerpool.com/developers/dashboard), paste it into TRMonkey and select **Connect**.
 2. Search by name, ticker or ISIN using at least three characters. Check the exchange and currency, or the fund share class, before choosing a result.
-3. Select **Add to Portfolio**, **Add to Watchlist** or both. Each instrument appears once in **My instruments**. Open **···** to filter by list, trend or signal and change the sort order.
+3. Select **Add to Portfolio**, **Add to Watchlist** or both. Each instrument appears once in **My instruments**, sorted by ticker (A–Z) by default. Open **···** to filter by list, trend or signal and change the sort order.
 4. Open an instrument to see its ISIN when available, the last price or fund valuation, its date and the chart. Select **About** at the bottom of the app for the calculation rules.
 
 Your browser stores your lists, preferences, key and cached prices on this device. Requests go directly to [Eulerpool](https://eulerpool.com/). The user menu lets you change or remove your key and check usage against the free plan’s 100 daily and 1,000 monthly requests.

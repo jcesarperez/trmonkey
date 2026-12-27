@@ -105,7 +105,7 @@ export const defaultOptions: ListOptions = {
   collections: ['portfolio', 'watchlist'],
   trends: [...trends],
   signals: [...signals],
-  sort: 'name',
+  sort: 'ticker',
   direction: 'asc',
   unknownTrend: true,
   unknownSignal: true,

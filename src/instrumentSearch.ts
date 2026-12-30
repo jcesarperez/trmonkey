@@ -1,7 +1,8 @@
 import { accountScope, EulerpoolQuota } from './eulerpoolQuota'
-import { MarketDataError, minimumSearchLength, listingIdentity, normalizeCurrency, isShareClass, type DailyHistory, type DailyHistoryRequest, type DailyPrice, type InstrumentMetadata, type MarketDataSource, type PriceBasis } from './marketData'
+import { MarketDataError, minimumSearchLength, listingIdentity, normalizeCurrency, isShareClass, usesEquityCandles, type DailyHistory, type DailyHistoryRequest, type DailyPrice, type InstrumentMetadata, type MarketDataSource, type PriceBasis } from './marketData'
 import { demoInstruments } from './instruments'
-import { canRetainHistory, historyCoverage, historyDatabase, maximumHistories, readSnapshots, resetHistoryCache, saveSnapshot, validSnapshot, type Snapshot } from './historyCache'
+import { canRetainHistory, historyCoverage, historyDatabase, maximumHistories, readSnapshots, refreshAttempt, resetHistoryCache, saveSnapshot, validSnapshot, type Snapshot } from './historyCache'
+import { freshness, historyTarget, validSession } from './history'
 
 export type InstrumentSearch = Pick<MarketDataSource, 'search'>
 export function listingMetadata({ id, ticker, mic, name, exchange, currency, type, isin, aliases, source }: InstrumentMetadata): InstrumentMetadata {
@@ -110,17 +111,35 @@ function price(value: unknown): number | undefined { return typeof value === 'nu
 function completeHistory(request: DailyHistoryRequest, currency: string, basis: PriceBasis, observations: DailyPrice[]): DailyHistory {
   const unique = new Map<string, DailyPrice>()
   for (const row of observations) {
-    if (row.sessionDate > request.throughSessionDate) continue
+    if (row.sessionDate > request.throughSessionDate || !validSession(request.instrumentId, row.sessionDate)) continue
     if (unique.has(row.sessionDate) && unique.get(row.sessionDate)?.close !== row.close) throw new MarketDataError('invalidResponse')
     unique.set(row.sessionDate, row)
   }
   const prices = [...unique.values()].sort((a, b) => a.sessionDate.localeCompare(b.sessionDate)).slice(-request.sessions)
   if (!prices.length) throw new MarketDataError('unavailable')
-  return { instrumentId: request.instrumentId, currency, source: 'Eulerpool', priceBasis: basis, prices, throughSessionDate: request.throughSessionDate, fetchedAt: new Date().toISOString(), stale: Date.parse(request.throughSessionDate) - Date.parse(prices.at(-1)!.sessionDate) >= 3 * 86400000 }
+  const status = freshness(request, prices.at(-1)!.sessionDate)
+  return { instrumentId: request.instrumentId, currency, source: 'Eulerpool', priceBasis: basis, prices,
+    throughSessionDate: request.throughSessionDate, fetchedAt: new Date().toISOString(), freshness: status, stale: status === 'stale' }
+}
+
+export function normalizeEquityCandles(data: unknown, request: DailyHistoryRequest, currency: string) {
+  const observations: DailyPrice[] = []
+  for (const row of rows(data)) {
+    if (!row || typeof row.final !== 'boolean') throw new MarketDataError('invalidResponse')
+    if (!row.final) continue
+    const sessionDate = date(row.date), close = price(row.close)
+    if (normalizeCurrency(row.currency) !== currency || !sessionDate || close === undefined) throw new MarketDataError('invalidResponse')
+    observations.push({ sessionDate, close })
+  }
+  // The equity candles close already accounts for splits, not dividends.
+  return completeHistory(request, currency, 'splitAdjusted', observations)
 }
 
 export function normalizeStockHistory(data: unknown, splits: unknown, request: DailyHistoryRequest, symbol: string, currency: string) {
-  const prices = rows(data)
+  const prices = rows(data).filter(row => {
+    const sessionDate = date(row.date)
+    return !sessionDate || (sessionDate <= request.throughSessionDate && validSession(request.instrumentId, sessionDate))
+  })
   // Use one price basis for the entire series when corporate actions are unavailable.
   const adjusted = splits === undefined && prices.every(row => price(row.adjusted_close) !== undefined)
   const basis = splits !== undefined ? 'splitAdjusted' : adjusted ? 'splitAndDividendAdjusted' : 'raw'
@@ -181,9 +200,15 @@ export function normalizeChartHistory(data: unknown, request: DailyHistoryReques
 }
 
 export function normalizeFundHistory(data: unknown, request: DailyHistoryRequest, isin: string, currency: string) {
-  return completeHistory(request, currency, 'nav', rows(data).map(row => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new MarketDataError('invalidResponse')
+  const fund = data as Record<string, unknown>
+  // The new endpoint supplies share-class identity and currency in the envelope.
+  // Validate both before using any NAV, rather than looking up separate metadata.
+  if (fund.isin !== isin || normalizeCurrency(fund.currency) !== currency) throw new MarketDataError('invalidResponse')
+  return completeHistory(request, currency, 'nav', rows(fund.navs).map(row => {
+    if (!row) throw new MarketDataError('invalidResponse')
     const sessionDate = date(row.date), close = price(row.nav)
-    if (row.isin !== isin || !sessionDate || close === undefined) throw new MarketDataError('invalidResponse')
+    if (!sessionDate || close === undefined) throw new MarketDataError('invalidResponse')
     return { sessionDate, close }
   }))
 }
@@ -343,18 +368,20 @@ export class EulerpoolSearch implements MarketDataSource {
     } catch { /* History storage is optional. Continue with memory and the normal quota checks. */ }
   }
 
-  async cachedHistories(requests: DailyHistoryRequest[]) {
+  async cachedHistories(requests: DailyHistoryRequest[]): Promise<Array<DailyHistory & { needsRefresh?: boolean }>> {
     const stored = await this.readCache(requests)
     return requests.flatMap(request => {
       const snapshot = stored?.snapshots.find(item => item.instrumentId === request.instrumentId)
       if (!snapshot) return []
       const { history, needsRefresh } = historyCoverage(snapshot, request)
-      if (this.connectionError) return [{ ...history, stale: true, refreshError: this.connectionError }]
+      if (this.connectionError) return [{ ...history, refreshError: this.connectionError }]
       return [needsRefresh ? { ...history, needsRefresh } : history]
     })
   }
 
   async dailyHistory(request: DailyHistoryRequest, signal?: AbortSignal): Promise<DailyHistory> {
+    const target = historyTarget(new Date(), request.instrumentId)
+    if (request.throughSessionDate >= target.throughSessionDate) request = { ...request, ...target }
     const combined = AbortSignal.any([this.controller.signal, ...(signal ? [signal] : [])])
     combined.throwIfAborted()
     const key = JSON.stringify([request.instrumentId, request.sessions, request.throughSessionDate])
@@ -377,11 +404,18 @@ export class EulerpoolSearch implements MarketDataSource {
     const memory = this.histories.get(instrumentId)
     const snapshot = stored?.snapshots[0] ?? (memory && validSnapshot(memory, request) ? memory : undefined)
     const cached = snapshot && historyCoverage(snapshot, request)
-    if (cached && !cached.needsRefresh && !this.connectionError) return cached.history
-    let history: DailyHistory
+    if (cached && !cached.needsRefresh) return cached.history
+    if (this.connectionError) {
+      if (cached) return { ...cached.history, attempt: undefined, refreshError: this.connectionError }
+      throw this.connectionError
+    }
+    let fresh: Snapshot
     try {
-      history = await this.fetchHistory(request, signal)
+      const history = await this.fetchHistory(request, signal)
       signal.throwIfAborted()
+      const regressed = cached && cached.history.prices.at(-1)!.sessionDate > history.prices.at(-1)!.sessionDate
+      fresh = regressed ? snapshot! : { history, sessions, checkedShortEod: true }
+      if (regressed || history.stale) fresh = { ...fresh, attempt: refreshAttempt(request, cached?.history.attempt) }
     } catch (error) {
       signal.throwIfAborted()
       if (error instanceof MarketDataError && ['authentication', 'notEntitled'].includes(error.code)) {
@@ -389,11 +423,10 @@ export class EulerpoolSearch implements MarketDataSource {
         if (this.revision) await historyDatabase.histories.delete([this.revision, instrumentId]).catch(() => {})
       }
       if (snapshot && cached && validSnapshot(snapshot, request) && canRetainHistory(error)) {
-        return { ...cached.history, stale: true, refreshError: error }
-      }
-      throw error
+        fresh = { ...snapshot, attempt: refreshAttempt(request, cached.history.attempt, error) }
+      } else throw error
     }
-    const fresh = { history, sessions, checkedShortEod: true }
+    if (usesEquityCandles(instrumentId)) fresh = { ...fresh, checkedEquityCandles: true }
     this.histories.set(instrumentId, fresh)
     if (this.histories.size > maximumHistories) this.histories.delete(this.histories.keys().next().value!)
     if (stored) {
@@ -401,7 +434,7 @@ export class EulerpoolSearch implements MarketDataSource {
       catch { /* Keep the successful response in memory if IndexedDB is full. */ }
     }
     signal.throwIfAborted()
-    return history
+    return historyCoverage(fresh, request).history
   }
 
   private async fetchHistory(request: DailyHistoryRequest, signal: AbortSignal): Promise<DailyHistory> {
@@ -410,11 +443,13 @@ export class EulerpoolSearch implements MarketDataSource {
     let history: DailyHistory
     if (isShareClass(request.instrumentId)) {
       const [, isin, currency] = request.instrumentId.split(':')
-      const metadata = this.metadata.get(request.instrumentId) ?? (await this.lookup(new URLSearchParams({ isin, limit: '100' }), signal)).find(item => item.id === request.instrumentId)
-      if (!metadata || metadata.type !== 'mutualFund') throw new MarketDataError('unavailable')
-      history = normalizeFundHistory(await this.request(`funds/nav/${isin}?${params}`, signal), request, isin, currency)
+      history = normalizeFundHistory(await this.request(`mutual-fund/nav/${encodeURIComponent(isin)}?${params}`, signal), request, isin, currency)
     } else {
       const { mic, ticker, type, currency } = listingIdentity(request.instrumentId)
+      if (usesEquityCandles(request.instrumentId)) {
+        const query = new URLSearchParams({ from, to: request.throughSessionDate })
+        return normalizeEquityCandles(await this.request(`equity/candles/${encodeURIComponent(ticker)}?${query}`, signal), request, currency)
+      }
       const code = nasdaqMics.has(mic) ? 'NASDAQ' : Object.keys(exchanges).find(key => exchanges[key].mic === mic)
       if (!code) throw new MarketDataError('unavailable')
       const symbol = `${code}:${ticker}`
@@ -429,14 +464,14 @@ export class EulerpoolSearch implements MarketDataSource {
       }
       // The separate global EOD feed can be newer than the global prices or ETF quote feeds.
       // A recent IPO can have fewer than 200 sessions even with complete coverage.
-      // The ETF chart can offer more depth, so keep its existing minimum.
+      // Check the chart for additional depth before accepting a short ETF series.
       const eodExchange = ['NASDAQ', 'NYSE', 'ARCA'].includes(code) ? 'US' : code
       const minimum = Math.min(200, request.sessions)
       let preferred: DailyHistory | undefined
       if (!requiresCurrency) {
         try {
           const eod = await this.request(`market/global/eod/${encodeURIComponent(eodExchange)}/${encodeURIComponent(ticker)}?${params}`, signal)
-          if (rows(eod).length >= (europeanEtf ? minimum : 1)) {
+          if (rows(eod).length) {
             const splits = await getSplits()
             preferred = normalizeEodHistory(eod, splits, request, eodExchange, ticker, symbol, currency)
           }
@@ -449,7 +484,8 @@ export class EulerpoolSearch implements MarketDataSource {
         try {
           const chartQuery = new URLSearchParams({ resolution: 'D', from: String(Date.parse(from) / 1000), to: String((Date.parse(request.throughSessionDate) + 86400000) / 1000 - 1) })
           const chart = normalizeChartHistory(await this.request(`charting/ohlcv/${encodeURIComponent(ticker + exchanges[code].suffix)}?${chartQuery}`, signal), request, currency)
-          if (chart.prices.length >= minimum && (!preferred || preferred.prices.length < minimum || chart.prices.at(-1)!.sessionDate > preferred.prices.at(-1)!.sessionDate)) preferred = chart
+          if (!preferred || chart.prices.at(-1)!.sessionDate > preferred.prices.at(-1)!.sessionDate ||
+            (chart.prices.at(-1)!.sessionDate === preferred.prices.at(-1)!.sessionDate && chart.prices.length > preferred.prices.length)) preferred = chart
         } catch (error) {
           signal?.throwIfAborted()
           if (!(error instanceof MarketDataError) || !['unavailable', 'invalidResponse', 'notEntitled'].includes(error.code)) throw error
@@ -472,13 +508,13 @@ export class EulerpoolSearch implements MarketDataSource {
           }
           history = fallback
           if (preferred) {
-            const enough = preferred.prices.length >= minimum
-            const newer = preferred.prices.at(-1)!.sessionDate >= fallback.prices.at(-1)!.sessionDate
-            if (fallback.prices.length < minimum ? enough || newer : enough && newer) history = preferred
+            const latest = preferred.prices.at(-1)!.sessionDate
+            const other = fallback.prices.at(-1)!.sessionDate
+            if (latest > other || (latest === other && preferred.prices.length >= Math.min(minimum, fallback.prices.length))) history = preferred
           }
         } catch (error) {
           signal?.throwIfAborted()
-          if (!preferred || (europeanEtf && preferred.prices.length < minimum) || !(error instanceof MarketDataError) || !['unavailable', 'invalidResponse', 'notEntitled'].includes(error.code)) throw error
+          if (!preferred || !(error instanceof MarketDataError) || !['unavailable', 'invalidResponse', 'notEntitled'].includes(error.code)) throw error
           history = preferred
         }
       }

@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie'
-import { isShareClass, listingIdentity, MarketDataError, type DailyHistory, type DailyHistoryRequest } from './marketData'
+import { freshness, historyTarget, validSession } from './history'
+import { isShareClass, listingIdentity, usesEquityCandles, MarketDataError, type DailyHistory, type DailyHistoryRequest, type RefreshAttempt } from './marketData'
 
 const historyRetention = 7 * 86400000
 export const maximumHistories = 100
@@ -8,6 +9,28 @@ export interface Snapshot {
   history: DailyHistory
   sessions: number
   checkedShortEod?: boolean
+  checkedEquityCandles?: boolean
+  attempt?: RefreshAttempt
+}
+
+const retryDelays = [60 * 60000, 4 * 60 * 60000]
+
+export function refreshAttempt(request: DailyHistoryRequest, previous?: RefreshAttempt, error?: MarketDataError) {
+  const target = request.throughSessionDate
+  const attemptedAt = Date.now()
+  if (request.retry && !error && previous?.target === target && previous.nextAt !== null && previous.nextAt > attemptedAt) {
+    return { ...previous, attemptedAt }
+  }
+  const completed = previous?.target === target ? previous.count : 0
+  const count = completed + (error?.code === 'rateLimited' ? 0 : 1)
+  const delay = retryDelays[count - 1]
+  // Session labels are exchange-local dates. The final retry must not be used
+  // up overnight before the provider's next morning publication window.
+  const morning = Date.parse(target + 'T07:00:00Z') + 86400000
+  const nextAt = error?.code === 'rateLimited' ? attemptedAt + (error.retryAfter ?? 60) * 1000
+    : delay && !error && request.expectedDate !== null
+      ? Math.max(attemptedAt + delay, count === 2 ? morning : 0) : null
+  return { target, attemptedAt, count, nextAt, error: error?.code }
 }
 
 interface StoredSnapshot extends Snapshot {
@@ -53,8 +76,10 @@ export function validSnapshot(snapshot: Snapshot, request: Pick<DailyHistoryRequ
   const { history, sessions } = snapshot
   const { instrumentId, throughSessionDate } = request
   if (!retained(history) || history.source !== 'Eulerpool' || history.instrumentId !== instrumentId ||
-    !validDate(history.throughSessionDate) || history.throughSessionDate > throughSessionDate || !Number.isInteger(sessions) || sessions <= 0 ||
+    !validDate(history.throughSessionDate) || !Number.isInteger(sessions) || sessions <= 0 ||
     !Array.isArray(history.prices) || !history.prices.length || history.prices.length > sessions) return false
+  // A legacy ceiling may include closed days beyond today's completed session.
+  if (history.throughSessionDate > throughSessionDate && historyTarget(new Date(), instrumentId).throughSessionDate !== throughSessionDate) return false
   const { type, currency } = listingIdentity(instrumentId)
   const nav = isShareClass(instrumentId)
   if (history.currency !== (nav ? instrumentId.split(':')[2] : currency)) return false
@@ -64,22 +89,41 @@ export function validSnapshot(snapshot: Snapshot, request: Pick<DailyHistoryRequ
   if (!validBasis) return false
   return history.prices.every((price, index, prices) =>
     price && Number.isFinite(price.close) && price.close > 0 && validDate(price.sessionDate) &&
-    price.sessionDate <= history.throughSessionDate && (!index || price.sessionDate > prices[index - 1].sessionDate))
+    price.sessionDate <= history.throughSessionDate && (!index || price.sessionDate > prices[index - 1].sessionDate)) &&
+    history.prices.some(price => price.sessionDate <= throughSessionDate && validSession(instrumentId, price.sessionDate))
 }
 
-export function historyCoverage(entry: Snapshot | { history: DailyHistory; needsRefresh?: boolean }, request: DailyHistoryRequest) {
+export function historyCoverage(entry: Snapshot | { history: DailyHistory; needsRefresh?: boolean }, request: DailyHistoryRequest, now = Date.now()): { history: DailyHistory; needsRefresh: boolean } {
   const { history } = entry
-  let needsRefresh = history.throughSessionDate !== request.throughSessionDate
+  const prices = history.prices.filter(price => price.sessionDate <= request.throughSessionDate &&
+    validSession(request.instrumentId, price.sessionDate)).slice(-request.sessions)
+  const status = freshness(request, prices.at(-1)?.sessionDate ?? '')
+  const previous = 'sessions' in entry ? entry.attempt : history.attempt
+  // An exhausted schedule from the legacy feed must not block the new endpoint.
+  const legacyAttempt = 'sessions' in entry && status === 'stale' && usesEquityCandles(request.instrumentId) &&
+    !entry.checkedEquityCandles && previous?.error !== 'rateLimited'
+  const attempt = !legacyAttempt && previous?.target === request.throughSessionDate ? previous : undefined
+  // A published NAV may arrive after the initial daily check. A manual refresh
+  // must be allowed to query it again, even if the request ceiling is unchanged.
+  const manualNav = Boolean(request.retry && isShareClass(request.instrumentId))
+  let needsRefresh = manualNav || status === 'stale' || (status === 'unverified' && history.throughSessionDate !== request.throughSessionDate)
   if ('sessions' in entry) {
     // Older adapters discarded short EOD responses for newly listed stocks.
-    const uncheckedShortEod = !entry.checkedShortEod && history.stale && history.priceBasis === 'splitAdjusted' && history.prices.length < 200
+    const uncheckedShortEod = !entry.checkedShortEod && history.stale && history.priceBasis === 'splitAdjusted' && prices.length < 200
     needsRefresh ||= entry.sessions < request.sessions || Boolean(uncheckedShortEod)
   } else {
-    // The provider has already assessed the snapshot's depth and short history.
     needsRefresh ||= Boolean(entry.needsRefresh)
   }
-  const prices = history.prices.length > request.sessions ? history.prices.slice(-request.sessions) : history.prices
-  return { history: { ...history, prices, stale: history.stale || needsRefresh }, needsRefresh }
+  if (attempt?.error) needsRefresh = true
+  if (attempt && needsRefresh) {
+    needsRefresh = (attempt.nextAt !== null && now >= attempt.nextAt) ||
+      Boolean(request.retry && attempt.error !== 'rateLimited' && (manualNav || status === 'stale' || attempt.error))
+  }
+  const refreshError = attempt?.error ? new MarketDataError(attempt.error) : history.refreshError
+  return {
+    history: { ...history, prices, freshness: status, stale: status === 'stale', attempt, refreshError },
+    needsRefresh,
+  }
 }
 
 async function prune() {
@@ -116,7 +160,7 @@ export async function saveSnapshot(version: CacheGeneration, scope: string, snap
     await prune()
     const previous = await histories.get([account, instrumentId])
     if (previous?.scope === scope && previous.history.throughSessionDate > snapshot.history.throughSessionDate) return
-    await histories.put({ account, scope, instrumentId, fetchedAt, history: snapshot.history, sessions: snapshot.sessions, checkedShortEod: snapshot.checkedShortEod })
+    await histories.put({ account, scope, instrumentId, fetchedAt, ...snapshot })
     const excess = await histories.count() - maximumHistories
     if (excess > 0) await histories.orderBy('fetchedAt').limit(excess).delete()
   })

@@ -78,7 +78,7 @@ Dates are Unix milliseconds. Duplicated calendar days with different times occur
 
 Historical raw stock prices are adjusted using the ratio, for example a hypothetical 1,200 USD close before a 10-for-1 split becomes 120 USD. The event date itself is already post-split. [Global prices reference](https://eulerpool.com/developers/api/market/global/prices) · [Splits reference](https://eulerpool.com/developers/api/market/global/splits).
 
-## European fund NAV
+## European fund NAV (legacy route)
 
 `GET funds/nav/IE00BYX5NX33?from=2024-01-01&to=2026-12-22&limit=550`
 
@@ -122,3 +122,41 @@ X-RateLimit-Reset-Day: <Unix seconds>
 ```
 
 TRMonkey uses local estimates when the browser cannot read the remaining balances. See [Eulerpool rate limits](https://eulerpool.com/developers/rate-limits).
+
+### Holiday rows in the December 29, 2026 Free check
+
+With an inclusive December 28 cutoff, Frankfurt EOD ended on December 23. Both alternative ETF feeds included December 24 and 25, when Frankfurt was closed. Minimal synthetic examples of those rows follow.
+
+```json
+{"currency":"EUR","t":[1798070400,1798156800],"c":[10,11]}
+```
+
+```json
+[[1798070400000,10],[1798156800000,11]]
+```
+
+The chart uses seconds and the quote feed uses milliseconds. Both normalize to the same closed dates. A separate Xetra stock returned EOD through December 23 and HTTP 404 from global prices. The fixtures in `src/eulerpoolHistory.test.ts` cover both cases.
+
+### Daily candles on December 30, 2026
+
+One authenticated Free-plan browser check of `GET equity/candles/AAPL?from=2024-07-12&to=2026-12-29` returned a JSON array with 619 observations. The latest row was dated December 29, in USD, with `final: true`, while the existing US history in the app ended on December 28. Each row included `date`, `timestamp`, `open`, `high`, `low`, `close`, `adjusted_close`, `volume`, `currency` and `final`. Minimal synthetic shape:
+
+```json
+[{"date":"2026-12-29","timestamp":1798502400000,"close":100,"adjusted_close":99,"currency":"USD","final":true}]
+```
+
+The [daily candles reference](https://eulerpool.com/developers/api/equity/candles) specifies split-adjusted OHLCV and a separate distribution-adjusted close. Reject unfinished (`final: false`) candles, and do not adjust splits twice. The direct probe counted one quota request; the existing history was not modified.
+
+### Mutual fund NAV check on December 30, 2026
+
+One authenticated Free-plan browser check of `mutual-fund/nav/{isin}` for a EUR share class returned the expected ISIN and currency in an object containing a `navs` array. The latest valuation was December 23, no newer than the existing feed. Minimal synthetic shape:
+
+```json
+{"symbol":"FUND","isin":"IE00BYX5NX33","name":"Example fund","currency":"EUR","navs":[{"date":"2026-12-23","nav":12.5}]}
+```
+
+The [new NAV reference](https://eulerpool.com/developers/api/mutual/fund/nav) uses an envelope rather than the legacy array of individual ISIN-tagged rows. TRMonkey now validates the envelope's share-class identity and currency before normalizing its unadjusted NAV observations. This avoids a separate metadata lookup on each cold history refresh (one request instead of two). Existing cached NAV histories remain usable.
+
+A follow-up Free-plan check on December 30 requested the legacy `funds/nav/{isin}` through December 30 and again ended on December 23. The alternative `desk/price/assets/NAV:{isin}` was unavailable for this identifier. The fund issuer and an independent NAV history also reported December 23 as their latest published valuation. No fresher series was established, so switching routes would not resolve this case. The [issuer's prospectus](https://www.ishares.com/gls-download/literature/prospectus/blackrock-index-selection-fund-prospectus-en.pdf) distinguishes business days, dealing days, valuation points and next-business-day availability; it does not establish a specific intraday deadline for publication by Eulerpool. The UK Boxing Day holiday fell on December 28 in 2026. A share-class-specific calendar and publication policy are therefore necessary to assess a missing NAV reliably.
+
+A second EUR share class, domiciled in Luxembourg, returned the December 24 NAV on both the legacy and new NAV endpoints (exact ISIN match and correct currency). The new endpoint returned 550 observations and the alternative chart route was unavailable. The fund manager's public factsheet already displayed the December 28 NAV. This confirms a provider-side delay for at least one fund, without evidence that migrating to the new endpoint would improve it. Manually rechecking NAVs is useful, but cannot obtain data not yet supplied by Eulerpool.

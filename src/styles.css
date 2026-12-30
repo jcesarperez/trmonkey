@@ -50,6 +50,10 @@ button { color: inherit; }
 .brand-mark { width: 43px; height: 43px; }
 .brand h1 { margin: 0; font-size: 24px; font-weight: 720; line-height: 1.05; letter-spacing: -1px; color: var(--accent); }
 .brand p { margin: 4px 0 0; font-size: 11px; color: var(--muted); line-height: 1.2; }
+.brand-refresh { display: flex; align-items: center; gap: 10px; text-align: left; border-radius: 6px; cursor: pointer; }
+.brand-refresh:hover:not(:disabled) { background: var(--hover); }
+.brand-refresh:disabled { cursor: default; }
+.brand-subtitle { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); line-height: 1.2; font-weight: 400; letter-spacing: normal; }
 .settings { display: flex; gap: 8px; justify-content: flex-end; }
 .settings select, .sort-label select { border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--foreground); padding: 7px 9px; font-size: 12px; }
 .user-menu { position: relative; }
@@ -184,9 +188,11 @@ button { color: inherit; }
 @media (max-width: 760px) {
   .app-header { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 8px; padding: 13px 14px 12px; }
   .brand { gap: 7px; }
+  .brand-refresh { gap: 7px; }
   .brand-mark { width: 35px; height: 35px; }
   .brand h1 { font-size: 22px; }
   .brand p { font-size: 10px; }
+  .brand-subtitle { font-size: 10px; }
   .settings { grid-column: 2; grid-row: 1; gap: 5px; }
   .settings select { padding: 6px 5px; }
   .user-menu .user-button { width: 38px; height: 38px; }
@@ -330,6 +336,8 @@ button { color: inherit; }
 
 .history-date time { white-space: nowrap; }
 .history-date .update-status { display: block; }
+.instrument-select .history-warning { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.quote .history-warning { white-space: normal; }
 .quote .history-date { white-space: normal; }
 
 @container (max-width: 600px) {

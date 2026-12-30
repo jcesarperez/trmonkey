@@ -77,15 +77,18 @@ function reportedUsage(headers: Headers, suffix: string, limit: number) {
   if (remaining && /^\d+$/.test(remaining) && Number(remaining) <= limit) return limit - Number(remaining)
 }
 
-function retryTime(headers: Headers, now: number, daily: boolean) {
+function retryTime(headers: Headers, now: number, daily: boolean, monthly: boolean) {
   const retry = headers.get('Retry-After')
-  if (retry && /^\d+$/.test(retry) && Number(retry) > 0) return now + Number(retry) * 1000
-  const date = retry && Date.parse(retry)
-  if (date && date > now) return date
-  const reset = headers.get(daily ? 'X-RateLimit-Reset-Day' : 'X-RateLimit-Reset')
-  if (!reset) return 0
-  const timestamp = /^\d+$/.test(reset) ? Number(reset) * (reset.length <= 10 ? 1000 : 1) : Date.parse(reset)
-  return timestamp > now ? timestamp : 0
+  const retryAt = retry && /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry ?? '')
+  function resetTime(name: string) {
+    const reset = headers.get(name)
+    if (!reset) return 0
+    const timestamp = /^\d+$/.test(reset) ? Number(reset) * (reset.length <= 10 ? 1000 : 1) : Date.parse(reset)
+    return timestamp > now ? timestamp : 0
+  }
+  return Math.max(retryAt > now ? retryAt : 0,
+    daily ? resetTime('X-RateLimit-Reset-Day') : 0,
+    monthly || !daily ? resetTime('X-RateLimit-Reset') : 0)
 }
 
 export class EulerpoolQuota {
@@ -148,7 +151,7 @@ export class EulerpoolQuota {
       }
       if (response.status === 429) {
         const now = Date.now()
-        const retry = retryTime(response.headers, now, daily === dailyLimit)
+        const retry = retryTime(response.headers, now, daily === dailyLimit, monthly === monthlyLimit)
         const fallback = snapshot(budget).retryAt || now + 60000
         budget.pausedUntil = Math.max(budget.pausedUntil, retry || fallback)
       }

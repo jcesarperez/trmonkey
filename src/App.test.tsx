@@ -3,6 +3,7 @@ import { expect, test } from 'vitest'
 import { App } from './App'
 import { defaultOptions, demoInstruments, visibleInstruments, trends, type Instrument } from './instruments'
 import { calculateTrend, distanceFromSma50, movingAverage } from './trendMetrics'
+import { messages } from './messages'
 
 test('renders the English list-first shell', () => {
   const markup = renderToStaticMarkup(<App initialLanguage="en" initialTheme="light" demo />)
@@ -30,6 +31,13 @@ test('renders the Spanish shell and localized accessibility labels', () => {
   expect(markup).toContain('Buscar instrumentos')
   expect(markup).toContain('Filtros y orden')
   expect(markup).toContain('<span class="membership portfolio">Cartera</span><span class="membership watchlist">Seguimiento</span>')
+})
+
+test.each(['en', 'es'] as const)('explains refresh and unavailable signals in About (%s)', language => {
+  const markup = renderToStaticMarkup(<App initialLanguage={language} initialTheme="light" demo />)
+  expect(markup).toContain(messages[language].aboutRefresh)
+  expect(markup).toContain(messages[language].aboutSma)
+  expect(markup).toContain(messages[language].aboutMissing)
 })
 
 test('renders the selected theme and translated options', () => {

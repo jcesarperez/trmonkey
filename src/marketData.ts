@@ -36,6 +36,14 @@ export interface DailyPrice {
 
 export type PriceBasis = 'splitAdjusted' | 'splitAndDividendAdjusted' | 'raw' | 'nav' | 'providerQuote'
 
+export interface RefreshAttempt {
+  target: string
+  attemptedAt: number
+  count: number
+  nextAt: number | null
+  error?: MarketDataErrorCode
+}
+
 export interface DailyHistory {
   instrumentId: InstrumentId
   source: string
@@ -50,11 +58,16 @@ export interface DailyHistory {
   /** Missing sessions verified against a trading calendar, when available. */
   missingSessions?: string[]
   stale?: boolean
+  freshness?: 'current' | 'stale' | 'unverified'
+  attempt?: RefreshAttempt
   /** A failed refresh left a usable, delayed series. */
   refreshError?: MarketDataError
 }
 
 export interface DailyHistoryRequest {
+  /** null means the ceiling is conservative and the latest session cannot be verified. */
+  expectedDate?: string | null
+  retry?: boolean
   instrumentId: InstrumentId
   sessions: number
   /** Inclusive upper bound in the exchange calendar (YYYY-MM-DD). */
@@ -90,6 +103,11 @@ export interface MarketDataSource {
 export function listingIdentity(id: InstrumentId) {
   const [mic, ticker, type, currency] = id.split(':')
   return { mic, ticker, type: type as InstrumentType | undefined, currency: currency ?? 'USD' }
+}
+
+export function usesEquityCandles(id: InstrumentId) {
+  const { mic, currency, type } = listingIdentity(id)
+  return currency === 'USD' && type !== 'mutualFund' && ['XNAS', 'XNGS', 'XNMS', 'XNCM', 'XNYS', 'ARCX'].includes(mic)
 }
 
 export function normalizeCurrency(value: unknown): string | undefined {

@@ -23,6 +23,7 @@ export function About({ message }: { message: Messages }) {
         <p>{message.aboutIntro}</p>
         <p><b>{message.freeTitle}.</b> {message.freeDescription}</p>
         <p><b>{message.ownDataTitle}.</b> {message.ownDataDescription}</p>
+        <p>{message.aboutRefresh}</p>
         <p>{message.aboutSma}</p>
         <h3>{message.trend}</h3>
         <strong>{message.closingPrice} → SMA 10 → SMA 50 → SMA 200</strong>

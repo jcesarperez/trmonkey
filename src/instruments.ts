@@ -1,4 +1,4 @@
-import type { DailyPrice, InstrumentMetadata, PriceBasis } from './marketData'
+import type { DailyHistory, DailyPrice, InstrumentMetadata, PriceBasis } from './marketData'
 import { calculateTrend, type Trend, type TrendMetrics } from './trendMetrics'
 import { calculateSignal, type Signal, type StrategyResult } from './strategy'
 
@@ -9,7 +9,8 @@ export type { Signal } from './strategy'
 
 export interface Instrument extends InstrumentMetadata, TrendMetrics {
   priceBasis?: PriceBasis
-  historyStatus?: 'older' | 'refreshing' | 'failed'
+  historyStatus?: 'refreshing' | 'failed'
+  freshness?: DailyHistory['freshness']
   strategy?: StrategyResult
   history?: DailyPrice[]
   missingSessions?: string[]

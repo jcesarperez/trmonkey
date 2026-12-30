@@ -18,9 +18,11 @@ try {
 } catch { /* The browser language is still available. */ }
 const preview = import.meta.env.DEV ? new URLSearchParams(location.search).get('demo') : null
 const historyPreview = preview === 'history' ? demoInstruments.flatMap((instrument): Instrument[] => {
-  if (instrument.priceBasis === 'nav' || instrument.ticker === 'XNAS') return [{ ...instrument, historyStatus: 'older' }]
-  if (instrument.ticker === 'AAPL') return [{ ...instrument, historyStatus: 'refreshing' }]
-  if (instrument.ticker === 'NVDA') return [{ ...instrument, historyStatus: 'failed' }]
+  const historical = { ...instrument, strategy: undefined, freshness: 'stale' as const }
+  if (instrument.priceBasis === 'nav') return [{ ...historical, freshness: 'unverified' }]
+  if (instrument.ticker === 'XNAS') return [historical]
+  if (instrument.ticker === 'AAPL') return [{ ...historical, historyStatus: 'refreshing' }]
+  if (instrument.ticker === 'NVDA') return [{ ...historical, historyStatus: 'failed' }]
   return []
 }) : undefined
 

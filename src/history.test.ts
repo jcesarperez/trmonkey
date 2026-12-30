@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { eligibleHistoryDate } from './history'
+import { eligibleHistoryDate, freshness, historyTarget } from './history'
 import { normalizeStockHistory, normalizeEodHistory, normalizeChartHistory, normalizeEtfQuotes, normalizeFundHistory } from './instrumentSearch'
 
 const request = { instrumentId: 'XNGS:NVDA', sessions: 500, throughSessionDate: '2026-12-22' }
@@ -82,13 +82,62 @@ test('keeps the latest ETF quote per day and skips unresolved conflicts at the s
 test('uses the unadjusted NAV of the exact fund share class', () => {
   const isin = 'IE00BYX5NX33'
   const fund = { ...request, instrumentId: `NAV:${isin}:EUR` }
-  const values = [{ isin, date: '2026-12-21', nav: 14.5789, adjusted_nav: 20 }]
-  expect(normalizeFundHistory(values, fund, isin, 'EUR')).toMatchObject({ currency: 'EUR', priceBasis: 'nav', prices: [{ sessionDate: '2026-12-21', close: 14.5789 }] })
-  expect(() => normalizeFundHistory([{ ...values[0], isin: 'OTHER' }], fund, isin, 'EUR')).toThrow('invalidResponse')
+  const values = { symbol: 'FUND', isin, name: 'Example fund', currency: 'EUR', navs: [
+    { date: '2026-12-23', nav: 15 }, // Beyond the requested bound, even if published.
+    { date: '2026-12-21', nav: 14.5789, adjusted_nav: 20 },
+    { date: '2026-12-18', nav: 14 },
+  ] }
+  expect(normalizeFundHistory(values, fund, isin, 'EUR')).toMatchObject({ currency: 'EUR', priceBasis: 'nav', prices: [{ sessionDate: '2026-12-18', close: 14 }, { sessionDate: '2026-12-21', close: 14.5789 }] })
+  for (const invalid of [{ ...values, isin: 'OTHER' }, { ...values, currency: 'USD' }, { ...values, currency: undefined }, { ...values, navs: [null] }, { ...values, navs: [{ date: 'bad', nav: 15 }] }, values.navs]) {
+    expect(() => normalizeFundHistory(invalid, fund, isin, 'EUR')).toThrow('invalidResponse')
+  }
+  expect(() => normalizeFundHistory({ ...values, navs: [] }, fund, isin, 'EUR')).toThrow('unavailable')
 })
 
-test('advances the eligible history date at 06:00 New York time and delays international observations', () => {
-  expect(eligibleHistoryDate(new Date('2026-12-23T10:59:00Z'))).toBe('2026-12-21')
-  expect(eligibleHistoryDate(new Date('2026-12-23T11:00:00Z'))).toBe('2026-12-22')
-  expect(eligibleHistoryDate(new Date('2026-12-23T12:00:00Z'), 'NAV:IE00BYX5NX33:EUR')).toBe('2026-12-22')
+test.each([
+  ['2026-12-30T07:45Z', 'XNGS:NVDA', '2026-12-29'],
+  ['2026-12-30T07:45Z', 'XETR:PPFB:etf:EUR', '2026-12-29'],
+  ['2026-12-30T07:45Z', 'XFRA:XNAS:etf:EUR', '2026-12-29'],
+  ['2026-12-29T07:51Z', 'XNGS:META', '2026-12-28'],
+  ['2026-12-24T17:59Z', 'XNYS:A', '2026-12-23'],
+  ['2026-12-24T18:01Z', 'ARCX:SPY', '2026-12-24'],
+  ['2026-12-27T12:00Z', 'XNAS:NVDA', '2026-12-24'],
+  ['2026-12-27T12:00Z', 'XETR:PPFB:etf:EUR', '2026-12-23'],
+  ['2026-12-27T12:00Z', 'XFRA:XNAS:etf:EUR', '2026-12-23'],
+  ['2026-03-16T19:59Z', 'XNMS:A', '2026-03-13'],
+  ['2026-03-16T20:01Z', 'XNCM:A', '2026-03-16'],
+  ['2026-07-03T22:00Z', 'XNGS:A', '2026-07-02'],
+  ['2026-07-03T22:00Z', 'XETR:A', '2026-07-03'],
+  ['2026-12-28T16:30Z', 'XETR:XNAS:etf:EUR', '2026-12-28'],
+  ['2026-12-28T16:30Z', 'XFRA:XNAS:etf:EUR', '2026-12-23'],
+  ['2026-12-30T13:00Z', 'XFRA:XNAS:etf:EUR', '2026-12-30'],
+  ['2027-01-01T12:00Z', 'XETR:A', '2026-12-30'],
+  ['2027-01-01T12:00Z', 'XNYS:A', '2026-12-31'],
+])('uses the completed session at %s for %s', (instant, id, expected) => {
+  expect(eligibleHistoryDate(new Date(instant), id)).toBe(expected)
+})
+
+test('excludes closed and partial Frankfurt rows before calculating the last close', () => {
+  const listing = { ...request, instrumentId: 'XFRA:XNAS:etf:EUR', throughSessionDate: '2026-12-28' }
+  const data = ['2026-12-23', '2026-12-25', '2026-12-27', '2026-12-29'].map(date => ({ date, exchange: 'F', code: 'XNAS', close: 1 }))
+  expect(normalizeEodHistory(data, [], listing, 'F', 'XNAS', 'F:XNAS', 'EUR')).toMatchObject({
+    freshness: 'stale', prices: [{ sessionDate: '2026-12-23', close: 1 }],
+  })
+})
+
+test('uses the exact share class publication deadline and leaves other currencies unverified', () => {
+  const id = 'NAV:IE00BYX5NX33:EUR'
+  const schedules = { [id]: { timeZone: 'Europe/Dublin', validThrough: '2026-12-31', valuations: [
+    { date: '2026-12-23', publishedBy: '2026-12-24T10:00Z' },
+    { date: '2026-12-24', publishedBy: '2026-12-29T10:00Z' },
+  ] } }
+  const before = historyTarget(new Date('2026-12-29T09:59Z'), id, schedules)
+  const due = historyTarget(new Date('2026-12-29T10:00Z'), id, schedules)
+  expect(before.expectedDate).toBe('2026-12-23')
+  expect(due.expectedDate).toBe('2026-12-24')
+  expect(freshness({ ...request, instrumentId: id, ...before }, '2026-12-23')).toBe('current')
+  expect(freshness({ ...request, instrumentId: id, ...due }, '2026-12-23')).toBe('stale')
+  expect(historyTarget(new Date('2026-12-29T10:00Z'), id.replace('EUR', 'USD'), schedules)).toEqual({ expectedDate: null, throughSessionDate: '2026-12-28' })
+  expect(historyTarget(new Date('2028-01-01T12:00Z'), 'XNYS:A').expectedDate).toBeNull()
+  expect(historyTarget(new Date('2026-12-29T23:30Z'), 'XAMS:A').throughSessionDate).toBe('2026-12-29')
 })

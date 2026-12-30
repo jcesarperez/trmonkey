@@ -13,7 +13,7 @@ let root: ReturnType<typeof createRoot>
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
-  vi.setSystemTime(new Date('2026-12-23T10:59:00Z'))
+  vi.setSystemTime(new Date('2026-12-22T20:59:00Z'))
   root = createRoot(container)
 })
 
@@ -40,11 +40,11 @@ test.each([
 ])('uses the new trading date after a late $outcome', async ({ refreshError, emptyCache, alreadyCovered, reject }) => {
   const previous: DailyHistory = {
     instrumentId: id, source: 'Eulerpool', currency: 'USD', priceBasis: 'splitAdjusted',
-    throughSessionDate: '2026-12-21', fetchedAt: '2026-12-23T10:59:00Z',
+    throughSessionDate: '2026-12-21', fetchedAt: '2026-12-22T20:59:00Z',
     prices: [{ sessionDate: '2026-12-21', close: 150 }],
   }
   const current: DailyHistory = {
-    ...previous, throughSessionDate: '2026-12-22', fetchedAt: '2026-12-23T11:00:00Z',
+    ...previous, throughSessionDate: '2026-12-22', fetchedAt: '2026-12-22T21:00:00Z',
     prices: [{ sessionDate: '2026-12-22', close: 151 }],
   }
   let finishPrevious!: (history: DailyHistory) => void
@@ -64,7 +64,7 @@ test.each([
   await act(async () => root.render(<History source={source} selected={id} />))
   expect(dailyHistory.mock.calls[0][0].throughSessionDate).toBe(previous.throughSessionDate)
 
-  // At 06:00 New York time the next session becomes eligible.
+  // At 16:00 New York time the next session becomes eligible.
   await act(async () => { vi.advanceTimersByTime(60_000) })
   expect(cachedHistories).toHaveBeenLastCalledWith([expect.objectContaining({
     throughSessionDate: current.throughSessionDate,
@@ -94,15 +94,44 @@ test.each([
   expect(container.textContent).toBe(current.throughSessionDate)
 })
 
+test.each(['tick', 'visibility'])('wakes a sleeping history on %s without changing its target', async trigger => {
+  vi.setSystemTime(new Date('2026-12-29T08:00Z'))
+  const delayed: DailyHistory = {
+    instrumentId: id, source: 'Eulerpool', currency: 'USD', priceBasis: 'splitAdjusted',
+    throughSessionDate: '2026-12-28', fetchedAt: new Date().toISOString(),
+    prices: [{ sessionDate: '2026-12-24', close: 150 }],
+    attempt: { target: '2026-12-28', count: 1, attemptedAt: Date.now(), nextAt: Date.now() + 3600000 },
+  }
+  const dailyHistory = vi.fn().mockResolvedValueOnce(delayed).mockResolvedValueOnce({
+    ...delayed, attempt: undefined, prices: [{ sessionDate: '2026-12-28', close: 151 }],
+  })
+  const source: MarketDataSource = { search: async () => [], dailyHistory }
+  await act(async () => root.render(<History source={source} selected={null} />))
+  await act(async () => { vi.advanceTimersByTime(59 * 60000) })
+  await act(async () => root.render(<History source={source} selected={id} />))
+  expect(container.firstElementChild?.getAttribute('aria-busy')).toBe('false')
+  expect(dailyHistory).toHaveBeenCalledOnce()
+  await act(async () => {
+    if (trigger === 'tick') vi.advanceTimersByTime(60000)
+    else {
+      vi.setSystemTime(new Date('2026-12-29T09:00Z'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+  })
+  expect(container.textContent).toBe('2026-12-28')
+  await act(async () => { vi.advanceTimersByTime(3600000) })
+  expect(dailyHistory).toHaveBeenCalledTimes(2)
+})
+
 test.each(['initial load', 'selection', 'late cache read'])('refreshes a flagged short history once on %s even when the date matches', async trigger => {
   const short: DailyHistory = {
     instrumentId: id, source: 'Eulerpool', currency: 'USD', priceBasis: 'splitAdjusted',
-    throughSessionDate: '2026-12-22', fetchedAt: '2026-12-23T11:00:00Z', stale: true,
-    prices: [{ sessionDate: '2026-12-18', close: 150 }],
+    throughSessionDate: '2026-12-22', fetchedAt: '2026-12-22T21:00:00Z', stale: true,
+    prices: [{ sessionDate: '2026-12-22', close: 150 }],
   }
   const refreshed: DailyHistory = {
     ...short, stale: false,
-    prices: [...short.prices, { sessionDate: short.throughSessionDate, close: 151 }],
+    prices: [{ sessionDate: short.throughSessionDate, close: 151 }],
   }
   let finish!: (history: DailyHistory) => void
   const pending = new Promise<DailyHistory>(resolve => { finish = resolve })
@@ -123,10 +152,10 @@ test.each(['initial load', 'selection', 'late cache read'])('refreshes a flagged
   }
   await render(id)
   expect(cachedHistories).toHaveBeenCalledTimes(2)
-  expect(container.textContent).toBe('2026-12-18')
+  expect(container.textContent).toBe('2026-12-22')
   expect(dailyHistory).toHaveBeenCalledTimes(1)
   expect(dailyHistory).toHaveBeenCalledWith({
-    instrumentId: id, sessions: 500, throughSessionDate: short.throughSessionDate,
+    instrumentId: id, sessions: 500, throughSessionDate: short.throughSessionDate, expectedDate: short.throughSessionDate,
   }, expect.any(AbortSignal))
 
   cached = { ...refreshed, needsRefresh: false }
@@ -144,8 +173,8 @@ test.each(['initial load', 'selection', 'late cache read'])('refreshes a flagged
 test.each(['network', 'authentication', 'notEntitled'] as const)('handles a %s failure racing a cache read', async code => {
   const cached: DailyHistory = {
     instrumentId: id, source: 'Eulerpool', currency: 'USD', priceBasis: 'splitAdjusted',
-    throughSessionDate: '2026-12-20', fetchedAt: '2026-12-23T10:58:00Z',
-    prices: [{ sessionDate: '2026-12-20', close: 150 }],
+    throughSessionDate: '2026-12-18', fetchedAt: '2026-12-22T20:58:00Z',
+    prices: [{ sessionDate: '2026-12-18', close: 150 }],
   }
   let rejectRequest!: (error: MarketDataError) => void
   let finishRead!: (histories: DailyHistory[]) => void
@@ -160,7 +189,7 @@ test.each(['network', 'authentication', 'notEntitled'] as const)('handles a %s f
   await act(async () => rejectRequest(new MarketDataError(code)))
   if (code !== 'network') await act(async () => finishRead([cached]))
 
-  expect(container.textContent).toBe(code === 'network' ? '2026-12-20' : '')
+  expect(container.textContent).toBe(code === 'network' ? '2026-12-18' : '')
   expect(container.firstElementChild?.getAttribute('aria-busy')).toBe('false')
   expect(dailyHistory).toHaveBeenCalledTimes(1)
 })

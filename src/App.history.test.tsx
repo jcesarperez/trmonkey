@@ -145,7 +145,8 @@ test('loads saved listing and NAV metrics before detail is opened, continuing pa
     await until(() => {
       expect(row('NVDA')?.querySelector('.difference')?.textContent).toContain('%')
       expect(row('CNDX')?.querySelector('.difference')?.textContent).toContain('%')
-      expect(row('CNDX')?.querySelector('.signal-label')?.textContent).not.toContain('—')
+      expect(row('CNDX')?.querySelector('.signal-label')?.textContent).toBe('—')
+      expect(row('CNDX')?.textContent).toContain(messages.en.unverified)
       expect(row('AAPL')?.querySelector('.difference')?.textContent).toBe('—')
     })
     expect(listingHistory).toHaveBeenCalledTimes(3)
@@ -167,8 +168,8 @@ test('loads saved listing and NAV metrics before detail is opened, continuing pa
 })
 
 test.each([
-  { language: 'es', valuation: 'Última valoración · 18 oct', price: 'Último precio · 18 oct' },
-  { language: 'en', valuation: 'Latest valuation · Oct 18', price: 'Latest price · Oct 18' },
+  { language: 'es', valuation: 'Última valoración · 18 oct 2024', price: 'Último precio · 18 oct 2024' },
+  { language: 'en', valuation: 'Latest valuation · Oct 18, 2024', price: 'Latest price · Oct 18, 2024' },
 ] as const)('labels the last available valuation and price in $language', async ({ language, valuation, price }) => {
   const nav = { id: 'NAV:IE00B53SZB19:USD', ticker: 'CNDX', mic: '', currency: 'USD', name: 'Fund' }
   await collectionDatabase.instruments.clear()
@@ -197,6 +198,101 @@ test.each([
   }
 })
 
+test('restores the signal in detail and the filtered list when the late close arrives', async () => {
+  await collectionDatabase.instruments.clear()
+  await toggleMembership({ id: 'XNGS:AAPL', ticker: 'AAPL', mic: 'XNGS', name: 'Apple' }, 'portfolio')
+  const provider = new EulerpoolSearch('fixture-key')
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.setSystemTime(new Date('2026-12-29T08:00Z'))
+  const daily = vi.spyOn(provider, 'dailyHistory').mockImplementation(async request => ({
+    ...history(request),
+    prices: [...prices.slice(-250), { sessionDate: '2026-12-24', close: 155 }],
+    attempt: { target: request.throughSessionDate, count: 1, attemptedAt: Date.now(), nextAt: Date.now() + 3600000 },
+  }))
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<App initialLanguage="en" initialTheme="light" initialProvider={provider} />))
+    await until(() => expect(container.querySelector('.instrument-row')?.textContent).toContain(messages.en.stale))
+    await act(async () => container.querySelector<HTMLButtonElement>('.instrument-row button')!.click())
+    const detail = container.querySelector('.detail-panel')!
+    expect(detail.textContent).toContain(messages.en.stale)
+    expect(detail.textContent).not.toContain(messages.en.alignedBuy)
+    expect(detail.querySelector('.signal-label')?.textContent).toBe('—')
+    const filters = container.querySelector('.filter-menu')!
+    await act(async () => filters.querySelector('summary')!.click())
+    await act(async () => filters.querySelector<HTMLInputElement>('fieldset:last-of-type label:last-child input')!.click())
+    expect(container.querySelector('.instrument-row')).toBeNull()
+    daily.mockImplementation(async request => ({
+      ...history(request), prices: [...prices.slice(-250), { sessionDate: request.throughSessionDate, close: 160 }],
+    }))
+    await act(async () => { vi.advanceTimersByTime(3600000) })
+    await until(() => expect(container.querySelector('.instrument-row .signal-label')?.textContent).toBe(messages.en.buy))
+    expect(detail.querySelector('.signal-label')?.textContent).toBe(messages.en.buy)
+    expect(detail.textContent).toContain(messages.en.alignedBuy)
+    expect(detail.textContent).not.toContain(messages.en.stale)
+    expect(daily).toHaveBeenCalledTimes(2)
+  } finally {
+    await act(async () => root.unmount())
+    vi.useRealTimers()
+    provider.disconnect()
+    await collectionDatabase.instruments.clear()
+  }
+})
+
+test.each(['es', 'en'] as const)('refreshes fund NAVs and outdated listings from the logo in $language', async language => {
+  await collectionDatabase.instruments.clear()
+  const staleId = 'XNGS:AAPL'
+  const navId = 'NAV:IE00BYX5NX33:EUR'
+  await toggleMembership({ id: staleId, ticker: 'AAPL', mic: 'XNGS', name: 'Apple' }, 'portfolio')
+  await toggleMembership({ id: 'XNGS:NVDA', ticker: 'NVDA', mic: 'XNGS', name: 'NVIDIA' }, 'watchlist')
+  await toggleMembership({ id: navId, ticker: 'FUND', mic: '', name: 'Example fund', type: 'mutualFund', currency: 'EUR' }, 'watchlist')
+  const provider = new EulerpoolSearch('fixture-key')
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-30T07:45Z'))
+  vi.spyOn(provider, 'cachedHistories').mockImplementation(async requests => requests.map(request => ({
+    ...history(request, request.instrumentId === navId), currency: request.instrumentId === navId ? 'EUR' : 'USD',
+    prices: [{ sessionDate: [staleId, navId].includes(request.instrumentId) ? '2026-12-24' : request.throughSessionDate, close: 150 }],
+    attempt: request.instrumentId === staleId ? { target: request.throughSessionDate, count: 3, attemptedAt: Date.now(), nextAt: null } : undefined,
+  })))
+  let finish!: () => void
+  const daily = vi.spyOn(provider, 'dailyHistory').mockImplementation(request => new Promise(resolve => {
+    finish = () => resolve({ ...history(request, request.instrumentId === navId), currency: request.instrumentId === navId ? 'EUR' : 'USD',
+      prices: [{ sessionDate: request.instrumentId === navId ? '2026-12-28' : request.throughSessionDate, close: 151 }] })
+  }))
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<App initialLanguage={language} initialTheme="light" initialProvider={provider} />))
+    const logo = container.querySelector<HTMLButtonElement>('.brand-refresh')!
+    await until(() => expect(logo.disabled).toBe(false))
+    expect(logo.getAttribute('aria-label')).toBe(messages[language].refreshPrices)
+    expect(daily).not.toHaveBeenCalled()
+    await act(async () => logo.click())
+    await until(() => expect(daily).toHaveBeenCalledOnce())
+    expect(daily.mock.calls[0][0]).toMatchObject({ throughSessionDate: '2026-12-29', retry: true })
+    expect(logo.getAttribute('aria-busy')).toBe('true')
+    expect(logo.textContent).toContain(messages[language].refreshing)
+    await act(async () => finish())
+    await until(() => expect(daily).toHaveBeenCalledTimes(2))
+    expect(daily.mock.calls[1][0]).toMatchObject({ throughSessionDate: '2026-12-29', retry: true })
+    expect(daily.mock.calls.map(([request]) => request.instrumentId).sort()).toEqual([navId, staleId].sort())
+    await act(async () => finish())
+    await until(() => expect(logo.disabled).toBe(false))
+    await act(async () => logo.click())
+    await until(() => expect(daily).toHaveBeenCalledTimes(3))
+    expect(daily.mock.calls[2][0]).toMatchObject({ instrumentId: navId, retry: true })
+    await act(async () => finish())
+    await until(() => expect(logo.disabled).toBe(false))
+  } finally {
+    await act(async () => root.unmount())
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    provider.disconnect()
+    await collectionDatabase.instruments.clear()
+  }
+})
+
 test.each(['es', 'en'] as const)('shows updating and failure in $language while keeping the cached chart', async language => {
   await collectionDatabase.instruments.clear()
   await toggleMembership({ id: 'XNGS:AAPL', ticker: 'AAPL', mic: 'XNGS', name: 'Apple' }, 'portfolio')
@@ -218,7 +314,9 @@ test.each(['es', 'en'] as const)('shows updating and failure in $language while 
       expect(loading).toHaveBeenCalledOnce()
     })
     const row = container.querySelector('.instrument-row')!
-    expect(row.textContent).toContain(prices.at(-1)!.sessionDate)
+    expect(row.querySelector('time')?.getAttribute('datetime')).toBe(prices.at(-1)!.sessionDate)
+    expect(row.textContent).toContain(message.stale)
+    expect(row.querySelector('.signal-label')?.textContent).toBe('—')
     expect(row.textContent).toContain(message.refreshing)
     await act(async () => row.querySelector('button')?.click())
     expect(container.querySelector('.chart-date')?.textContent).toBe(prices.at(-1)!.sessionDate)

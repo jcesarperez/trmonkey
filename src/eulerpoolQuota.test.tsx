@@ -94,6 +94,24 @@ test('shares the 429 pause and clears it when Retry-After expires', async () => 
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
+test('waits for the latest applicable reset before a history request', async () => {
+  const provider = account('combined-blocks')
+  const reset = Date.parse('2027-01-01T00:02Z')
+  fetchMock.mockResolvedValueOnce(Response.json({}, { status: 429, headers: {
+    'Retry-After': '60', 'X-RateLimit-Remaining-Day': '0', 'X-RateLimit-Remaining': '0',
+    'X-RateLimit-Reset': String(reset / 1000),
+  } }))
+  const request = { instrumentId: 'XNYS:A', sessions: 500, throughSessionDate: '2026-12-30' }
+  await expect(provider.dailyHistory(request)).rejects.toMatchObject({ code: 'rateLimited' })
+  await vi.advanceTimersByTimeAsync(reset - now - 1)
+  await expect(account('combined-blocks').dailyHistory(request)).rejects.toMatchObject({ code: 'rateLimited' })
+  expect(fetchMock).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(1)
+  fetchMock.mockResolvedValueOnce(Response.json([{ currency: 'USD', final: true, date: request.throughSessionDate, close: 1 }]))
+  expect((await provider.dailyHistory(request)).freshness).toBe('current')
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
 test('uses the daily quota error when the browser cannot read usage headers', async () => {
   const provider = account('daily-error')
   const usage = watch(provider)

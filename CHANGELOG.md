@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.3](https://github.com/jcesarperez/trmonkey/releases/tag/v0.2.3) — 2026-12-30
+
+- Refresh market histories after completed trading sessions, using local exchange calendars, holidays and early closes where verified.
+- Keep the last available price and trend visible, but withhold Buy, Hold and Sell when a newer session is due or its date cannot be verified. Show why a signal is unavailable.
+- Automatically retry delayed closes within quota limits, including after reopening the app. Respect both daily and monthly provider reset times.
+- Select the TRMonkey logo to refresh missing or outdated closes and recheck fund valuations without unnecessarily downloading current exchange histories.
+- Use finalized US equity candles and the new fund NAV endpoint to reduce Eulerpool requests and obtain the latest available daily history. Fund publication delays may still occur.
+- Updated About and the README to explain refreshes, valuations and signal availability.
+
 ## [0.2.2](https://github.com/jcesarperez/trmonkey/releases/tag/v0.2.2) · 2026-12-27
 
 - My instruments now sorts by ticker (A–Z) when you open the list or reset the filters.

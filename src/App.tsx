@@ -30,12 +30,19 @@ function SignalLabel({ instrument, message }: { instrument: Instrument; message:
   return <span className="signal-label" title={strategy?.sessionDate}>{strategy?.signal ? message[strategy.signal] : <Missing message={message} />}</span>
 }
 
+function HistoryWarning({ instrument, message }: { instrument: Instrument; message: Messages }) {
+  const { freshness, history } = instrument
+  const warning = freshness === 'stale' || freshness === 'unverified' ? message[freshness]
+    : history && history.length < 200 ? message.insufficientHistory : undefined
+  return warning ? <small className="history-warning">{warning}</small> : null
+}
+
 function HistoryDate({ instrument, language, message }: { instrument: Instrument; language: Language; message: Messages }) {
   const { calculationDate, historyStatus } = instrument
   if (!calculationDate) return null
-  const older = historyStatus === 'older'
+  const older = instrument.freshness === 'stale' || instrument.freshness === 'unverified'
   const date = older
-    ? new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(calculationDate))
+    ? new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(calculationDate))
     : calculationDate
   const label = instrument.priceBasis === 'nav' ? message.latestValuation : message.latestPrice
   return <small className="history-date">
@@ -212,6 +219,7 @@ function InstrumentList({ instruments, selected, options, onOptions, onSelect, m
             {instrument.name && <span className="instrument-name">{instrument.name}</span>}
             <span className="instrument-meta">{[isShareClass(instrument.id) ? message.nav : instrument.exchange ?? instrument.mic, instrument.source, instrument.currency, instrument.type && message[instrument.type]].filter(Boolean).join(' · ')}</span>
             {isShareClass(instrument.id) && instrument.price !== undefined && <span className="instrument-meta">{smaNumber.format(instrument.price)} {instrument.currency} · {instrument.calculationDate}</span>}
+            <HistoryWarning instrument={instrument} message={message} />
           </button></div>
           {periods.map(period => {
             const difference = period === 10 ? instrument.difference10 : period === 50 ? instrument.difference : instrument.difference200
@@ -268,6 +276,7 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
           </div>
           <div className="quote">{quote}{change !== undefined && <small className={change >= 0 ? 'positive' : 'negative'}>{new Intl.NumberFormat(language, { style: 'percent', signDisplay: 'always', maximumFractionDigits: 2 }).format(change)} {message.dailyChange}</small>}
             <HistoryDate instrument={instrument} language={language} message={message} />
+            <HistoryWarning instrument={instrument} message={message} />
           </div></div>
         <div className="summary-bottom">
           <div className="summary-status"><div><small>{message.trend}</small><TrendLabel instrument={instrument} message={message} /></div>
@@ -292,7 +301,6 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
           {instrument.priceBasis === 'splitAndDividendAdjusted' && message.adjustedCoverage}
           {instrument.priceBasis === 'raw' && message.rawCoverage}
           {(!instrument.priceBasis || instrument.priceBasis === 'splitAdjusted') && message.historyCoverage}
-          {' '}{instrument.history.length < 200 && message.insufficientHistory}
           {' '}{instrument.sourceUrl && <a href={instrument.sourceUrl} target="_blank" rel="noopener noreferrer">{message.originalSource}</a>}
         </p>}
       </> : !error && <p className="no-results">{message.noHistory}</p>}
@@ -300,7 +308,8 @@ function InstrumentDetail({ instrument, message, theme, language, expanded, onEx
         <p>{!instrument.history && isShareClass(instrument.id) && error instanceof Error && error.message === 'unavailable' ? message.navUnavailable : errorText(error, message)}</p>
         <button className="reset-button" onClick={onRetry}>{message.retry}</button>
       </div>}
-      <p className="signal-rules">{instrument.strategy?.sessionDate && `${instrument.strategy.sessionDate} · `}{message[instrument.strategy?.rule ?? "signalPending"]}</p>
+      {instrument.freshness !== 'stale' && instrument.freshness !== 'unverified' &&
+        <p className="signal-rules">{instrument.strategy?.sessionDate && `${instrument.strategy.sessionDate} · `}{message[instrument.strategy?.rule ?? "signalPending"]}</p>}
     </div>
   </>
 }
@@ -358,11 +367,10 @@ export function App({ initialLanguage, initialTheme, demo = false, initialDemo =
     let historyStatus: Instrument['historyStatus']
     if (result.refreshing) historyStatus = 'refreshing'
     else if (history.refreshError || provider?.connectionError) historyStatus = 'failed'
-    else if (history.stale) historyStatus = 'older'
     return {
       ...instrument, currency: history.currency, source: history.source, sourceUrl: history.sourceUrl,
       priceBasis: history.priceBasis, historyStatus, history: history.prices, missingSessions: history.missingSessions,
-      ...metrics, strategy: calculateSignal(metrics),
+      ...metrics, freshness: history.freshness, strategy: history.freshness === 'current' ? calculateSignal(metrics) : undefined,
     }
   })
   const detail = instruments.find(instrument => instrument.id === detailTicker)
@@ -488,8 +496,14 @@ export function App({ initialLanguage, initialTheme, demo = false, initialDemo =
   return <main data-theme={theme} className="app">
     <header className="app-header">
       <div className="brand">
-        <img src="./monkey.svg" alt="" className="brand-mark" />
-        <div><h1>trmonkey</h1><p>{message.tagline}</p></div>
+        {provider ? <h1><button type="button" className="brand-refresh" onClick={queue.refreshAll}
+          disabled={queue.busy || (!demo && listStatus !== 'ready')} aria-busy={queue.busy} aria-label={message.refreshPrices} title={message.refreshPrices}>
+          <img src="./monkey.svg" alt="" className="brand-mark" />
+          <span>trmonkey<span className="brand-subtitle" role="status">{queue.busy ? message.refreshing : message.tagline}</span></span>
+        </button></h1> : <>
+          <img src="./monkey.svg" alt="" className="brand-mark" />
+          <div><h1>trmonkey</h1><p>{message.tagline}</p></div>
+        </>}
       </div>
       <div className="header-search" ref={searchRef}><Search key={searchVersion} instruments={instruments} source={provider ?? fixtureSearch} message={message} onSelect={selectResult} mode={mode} /></div>
       <div className="settings">
